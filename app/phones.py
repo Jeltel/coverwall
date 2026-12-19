@@ -64,10 +64,25 @@ PHONES: dict[str, list[tuple[str, int, int]]] = {
         ("Pixel 7 Pro", 1440, 3120),
         ("Pixel 7", 1080, 2400),
     ],
-    "Other": [
-        ("Fairphone 5", 1224, 2700),
+    "Fairphone": [
+        ("Fairphone 6", 1116, 2484),
+        ("Fairphone 5", 1224, 2770),
+        ("Fairphone 4", 1080, 2340),
+        ("Fairphone 3 / 3+", 1080, 2160),
+    ],
+    "OnePlus": [
+        ("OnePlus 15", 1272, 2772),
+        ("OnePlus 15R", 1272, 2800),
         ("OnePlus 13", 1440, 3168),
+        ("OnePlus 13R", 1264, 2780),
         ("OnePlus 12", 1440, 3168),
+        ("OnePlus 12R", 1264, 2780),
+        ("OnePlus 11", 1440, 3216),
+        ("OnePlus Nord 5", 1272, 2800),
+        ("OnePlus Nord CE5", 1080, 2392),
+        ("OnePlus Nord 4", 1240, 2772),
+    ],
+    "Other": [
         ("Xiaomi 14", 1200, 2670),
     ],
 }
