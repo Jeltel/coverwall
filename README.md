@@ -2,7 +2,7 @@
 
 Turn the albums you listen to most into a desktop (or phone) wallpaper: a mosaic of album covers in tiles of 1×1, 2×2 and 3×3, where the albums you play more get bigger tiles.
 
-![Coverwall: settings on the left, the latest wallpaper and the gallery on the right](docs/screenshot.png)
+![Coverwall: settings on the left, the live preview and the result on the right](docs/screenshot.png)
 
 It runs as a small web app. Pick a source and a screen size, watch the live preview while you adjust the look, press **Generate**, and save or download the result. Only the wallpapers you save or download stay in the gallery.
 
