@@ -85,7 +85,7 @@ Then point the proxy at `coverwall:8080`.
 
 - **Size:** presets from Full HD to 4K and ultrawide, or any width and height. Use **Rotate** for a portrait screen.
 - **Phone:** pick your model (recent iPhones, Galaxy, Pixel and a few others) to get its exact resolution, or open the page on your phone and press **This device**. The list is in `app/phones.py`; add a line for a missing model.
-- **Tile size:** the edge of the smallest tile in pixels. Smaller tiles mean more albums on the screen.
+- **Tile size (about):** the edge of the smallest tile. The grid always fills the screen exactly with whole covers: the app picks columns and rows close to this size, so a tile may become 95 × 96 px instead of 90. The last pixel or two of a not-quite-square tile go into the black gap; anything more is cropped from the cover. On screens where the size divides evenly (QHD with 80 px) the tiles are exactly square.
 - **Bigger tiles for albums you play more:** weights the tile size by play count. Without it the sizes are random.
 - **Largest tile:** 1×1 gives an even grid.
 - **Brightness:** wallpapers are dimmed to 60% by default, so icons stay readable.

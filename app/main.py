@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -280,7 +280,21 @@ async def upload_history(collection: str, filename: str, request: Request):
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    html = (STATIC / "index.html").read_text("utf-8").replace("{{v}}", STATIC_VERSION)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+def _static_version() -> str:
+    """Changes whenever a static file changes, so browsers never keep an old script."""
+    import hashlib
+    digest = hashlib.sha1()
+    for path in sorted(STATIC.rglob("*")):
+        if path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+STATIC_VERSION = _static_version()
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

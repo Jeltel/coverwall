@@ -140,6 +140,29 @@ function renderSources() {
   }));
 }
 
+// Same as grid_size() in app/collage.py: columns and rows that fill the screen exactly
+// with cells close to the tile size and as square as possible.
+function gridSize(w, h, tile) {
+  const base = Math.max(1, pyRound(w / Math.max(1, tile)));
+  let best = null;
+  for (let cols = Math.max(1, base - 1); cols <= base + 1; cols++) {
+    const cw = w / cols;
+    const rows = Math.max(1, pyRound(h / cw));
+    const ch = h / rows;
+    const score = [Math.abs(cw - ch) / cw, Math.abs(cw - tile)];
+    if (!best || score[0] < best[0][0] || (score[0] === best[0][0] && score[1] < best[0][1])) {
+      best = [score, cols, rows];
+    }
+  }
+  return [best[1], best[2]];
+}
+
+// Python rounds halves to even; match it so both sides pick the same grid.
+function pyRound(x) {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+}
+
 function refreshDerived() {
   const w = Number(form.width.value) || 1;
   const h = Number(form.height.value) || 1;
@@ -148,20 +171,21 @@ function refreshDerived() {
   $("brightnessOut").textContent = `${Math.round(form.brightness.value * 100)}%`;
   $("gapOut").textContent = `${form.gap.value}px`;
 
-  const cols = Math.max(1, Math.floor(w / t));
-  const rows = Math.max(1, Math.floor(h / t));
-  $("gridInfo").textContent = `${cols} × ${rows} cells · ${cols * rows} small tiles max`;
+  const [cols, rows] = gridSize(w, h, t);
+  const cw = w / cols, ch = h / rows;
+  const fmt = (n) => (Number.isInteger(n) ? n : n.toFixed(1));
+  const exact = Number.isInteger(cw) && cw === ch;
+  $("gridInfo").textContent = `${cols} × ${rows} tiles of ${exact ? "" : "about "}${fmt(cw)} × ${fmt(ch)} px · fills the screen exactly`;
 
   // Little outline of the screen with the grid drawn in.
   const scale = Math.min(300 / w, 120 / h);
   const shape = $("shape");
   shape.style.width = `${w * scale}px`;
   shape.style.height = `${h * scale}px`;
-  const cell = t * scale;
-  shape.style.backgroundImage = cell >= 3
+  shape.style.backgroundImage = cw * scale >= 3
     ? "linear-gradient(to right, #ffffff22 1px, transparent 1px), linear-gradient(to bottom, #ffffff22 1px, transparent 1px)"
     : "none";
-  shape.style.backgroundSize = `${cell}px ${cell}px`;
+  shape.style.backgroundSize = `${cw * scale}px ${ch * scale}px`;
 
   // keep the phone list in step with the size (several models share a resolution)
   const chosen = phones[$("phone").value];
@@ -239,7 +263,12 @@ function renderPresets() {
   box.append(swap);
 }
 
-form.addEventListener("input", () => { refreshDerived(); save(); });
+form.addEventListener("input", (e) => {
+  // the phone picker sets the size itself on "change"; reacting here first would reset it
+  if (e.target.id === "phone") return;
+  refreshDerived();
+  save();
+});
 
 // ---- generating ------------------------------------------------------------
 

@@ -113,13 +113,66 @@ def test_render(tmp_path):
         p = tmp_path / f"{i}.jpg"
         Image.new("RGB", (300, 200 if i == 0 else 300), colour).save(p)  # first one not square
         covers.append(p)
-    cols, rows = collage.grid_size(330, 200, 50)  # 6 x 4, 30px horizontal slack
+    cols, rows = collage.grid_size(300, 200, 50)
+    assert (cols, rows) == (6, 4)
     tiles = [collage.Tile(x, y, 1, (x + y) % 3) for y in range(rows) for x in range(cols)]
-    img = collage.render(tiles, covers, 330, 200, 50, gap=1, brightness=1.0)
-    assert img.size == (330, 200)
-    assert img.getpixel((5, 100)) == (0, 0, 0)  # left slack stays black
-    assert img.getpixel((15, 0)) == (0, 0, 0)  # gap line
-    assert img.getpixel((15 + 25, 25)) != (0, 0, 0)  # inside the first tile
+    img = collage.render(tiles, covers, 300, 200, 50, gap=1, brightness=1.0)
+    assert img.size == (300, 200)
+    assert img.getpixel((0, 25)) == (0, 0, 0)  # gap line
+    assert img.getpixel((25, 25)) != (0, 0, 0)  # inside the first tile
 
-    dim = collage.render(tiles, covers, 330, 200, 50, gap=1, brightness=0.5)
-    assert sum(dim.getpixel((40, 25))) < sum(img.getpixel((40, 25)))
+    dim = collage.render(tiles, covers, 300, 200, 50, gap=1, brightness=0.5)
+    assert sum(dim.getpixel((25, 25))) < sum(img.getpixel((25, 25)))
+
+
+SCREENS = [(2560, 1440), (1920, 1080), (3840, 2160), (3440, 1440), (5120, 1440)]
+
+
+def test_grid_fills_exactly_and_nearly_square():
+    from app import phones
+    screens = SCREENS + [(p["width"], p["height"]) for p in phones.as_list()]
+    for w, h in screens:
+        for tile in range(40, 161, 10):
+            cols, rows = collage.grid_size(w, h, tile)
+            cw, ch = w / cols, h / rows
+            assert abs(cw - ch) / cw < 0.035, (w, h, tile, cols, rows)
+            assert 0.75 * tile < cw < 1.3 * tile, (w, h, tile, cw)
+            xs, ys = collage.cell_edges(w, h, cols, rows)
+            assert xs[0] == ys[0] == 0 and xs[-1] == w and ys[-1] == h
+            assert max(b - a for a, b in zip(xs, xs[1:])) - min(b - a for a, b in zip(xs, xs[1:])) <= 1
+    assert collage.grid_size(2560, 1440, 80) == (32, 18)  # exact squares where possible
+
+
+def covers_in(tmp_path, n):
+    paths = []
+    for i in range(n):
+        p = tmp_path / f"c{i}.jpg"
+        Image.new("RGB", (120, 120), (200, 50 + i % 200, 100)).save(p)
+        paths.append(p)
+    return paths
+
+
+def test_render_fills_phone_edge_to_edge(tmp_path):
+    w, h = 1224, 2700  # Fairphone 5
+    cols, rows = collage.grid_size(w, h, 100)
+    tiles = [collage.Tile(x, y, 1, y * cols + x) for y in range(rows) for x in range(cols)]
+    img = collage.render(tiles, covers_in(tmp_path, cols * rows), w, h, 100, gap=0, brightness=1.0)
+    assert img.size == (w, h)
+    for x, y in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, h - 1), (w - 1, h // 2)]:
+        assert img.getpixel((x, y)) != (0, 0, 0), (x, y)
+
+
+def test_small_difference_goes_into_the_gap(tmp_path):
+    # one cell of 104 x 102 with a 1 px gap: the cover is 100 x 100, the 2 px rest widens the gap
+    cover = covers_in(tmp_path, 1)
+    img = collage.render([collage.Tile(0, 0, 1, 0)], cover, 104, 102, 100, gap=1, brightness=1.0)
+    assert [img.getpixel((x, 50)) == (0, 0, 0) for x in (0, 1, 2, 101, 102, 103)] == [True, True, False, False, True, True]
+    assert img.getpixel((50, 0)) == (0, 0, 0) and img.getpixel((50, 1)) != (0, 0, 0)
+
+    # a bigger difference is cropped from the cover instead of left black
+    img = collage.render([collage.Tile(0, 0, 1, 0)], cover, 112, 102, 100, gap=1, brightness=1.0)
+    assert img.getpixel((1, 50)) == (0, 0, 0) and img.getpixel((3, 50)) != (0, 0, 0)
+
+    # without a gap nothing is left black: the cover is cropped to the cell
+    img = collage.render([collage.Tile(0, 0, 1, 0)], cover, 102, 100, 100, gap=0, brightness=1.0)
+    assert img.getpixel((0, 50)) != (0, 0, 0) and img.getpixel((101, 50)) != (0, 0, 0)

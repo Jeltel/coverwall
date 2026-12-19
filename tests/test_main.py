@@ -183,3 +183,17 @@ def test_grayscale_download_and_phones(client):
     phones = client.get("/api/config").json()["phones"]
     assert {"brand": "Apple", "model": "iPhone 17 Pro Max", "width": 1320, "height": 2868} in phones
     assert all(p["width"] < p["height"] for p in phones)
+
+
+def test_phone_size_is_filled_and_page_is_versioned(client):
+    body = {"source": "deezer", "user": "42", "width": 1224, "height": 2700, "tile": 200}
+    job = wait(client, client.post("/api/generate", json=body).json()["id"])
+    assert job["status"] == "done", job
+    from io import BytesIO
+    img = Image.open(BytesIO(client.get(f"/wallpapers/{job['file']}").content))
+    assert img.size == (1224, 2700)
+
+    html = client.get("/").text
+    assert "{{v}}" not in html and "/static/app.js?v=" in html
+    fp5 = [p for p in client.get("/api/config").json()["phones"] if p["model"] == "Fairphone 5"]
+    assert fp5 == [{"brand": "Fairphone", "model": "Fairphone 5", "width": 1224, "height": 2700}]

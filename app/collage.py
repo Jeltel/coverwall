@@ -158,7 +158,31 @@ def suggest_tile(width: int, height: int, albums: int, tile_px: int) -> int:
 
 
 def grid_size(width: int, height: int, tile_px: int) -> tuple[int, int]:
-    return max(1, width // tile_px), max(1, height // tile_px)
+    """Columns and rows that fill width x height exactly with cells close to tile_px and square.
+
+    The cells are width/cols by height/rows pixels, so they need not be whole or perfectly
+    square; the choice keeps them within a few percent of square.
+    """
+    base = max(1, round(width / max(1, tile_px)))
+    best = None
+    for cols in range(max(1, base - 1), base + 2):
+        cw = width / cols
+        rows = max(1, round(height / cw))
+        ch = height / rows
+        score = (abs(cw - ch) / cw, abs(cw - tile_px))
+        if best is None or score < best[0]:
+            best = (score, cols, rows)
+    return best[1], best[2]
+
+
+def cell_edges(width: int, height: int, cols: int, rows: int) -> tuple[list[int], list[int]]:
+    """Pixel positions of the grid lines; cells differ by at most 1 px and fill the image."""
+    return ([round(i * width / cols) for i in range(cols + 1)],
+            [round(j * height / rows) for j in range(rows + 1)])
+
+
+# Up to this many pixels of a non-square cell go into the black gap; the rest is cropped.
+MAX_SMUGGLE = 2
 
 
 def render(
@@ -172,17 +196,26 @@ def render(
     brightness: float = 0.6,
     progress: Callable[[float], None] | None = None,
 ) -> Image.Image:
-    """Draw the tiles. The grid is centred when the size is not a multiple of tile_px."""
+    """Draw the tiles edge to edge over the whole image."""
     cols, rows = grid_size(width, height, tile_px)
-    off_x = (width - cols * tile_px) // 2
-    off_y = (height - rows * tile_px) // 2
+    xs, ys = cell_edges(width, height, cols, rows)
     canvas = Image.new("RGB", (width, height))
 
     sources: dict[int, Image.Image] = {}
-    scaled: dict[tuple[int, int], Image.Image] = {}
+    scaled: dict[tuple[int, int, int], Image.Image] = {}
     for n, t in enumerate(tiles):
-        edge = max(1, t.size * tile_px - 2 * gap)
-        key = (t.album, edge)
+        left, right = xs[t.x], xs[t.x + t.size]
+        top, bottom = ys[t.y], ys[t.y + t.size]
+        w = max(1, right - left - 2 * gap)
+        h = max(1, bottom - top - 2 * gap)
+        # A cell a little off square: hide up to MAX_SMUGGLE px in the black gap, crop the rest.
+        # Without a gap there is no black line to hide them in, so everything is cropped.
+        smuggle = MAX_SMUGGLE if gap > 0 else 0
+        if w > h:
+            w -= min(w - h, smuggle)
+        elif h > w:
+            h -= min(h - w, smuggle)
+        key = (t.album, w, h)
         if key not in scaled:
             if t.album not in sources:
                 try:
@@ -191,8 +224,9 @@ def render(
                         sources[t.album] = ImageOps.fit(im.convert("RGB"), (side, side), Image.LANCZOS)
                 except (OSError, ValueError):  # unreadable image: a dark tile instead
                     sources[t.album] = Image.new("RGB", (8, 8), (40, 40, 40))
-            scaled[key] = sources[t.album].resize((edge, edge), Image.LANCZOS)
-        canvas.paste(scaled[key], (off_x + t.x * tile_px + gap, off_y + t.y * tile_px + gap))
+            scaled[key] = ImageOps.fit(sources[t.album], (w, h), Image.LANCZOS)
+        # centre the cover in its cell, so the smuggled pixels split over both sides
+        canvas.paste(scaled[key], (left + (right - left - w) // 2, top + (bottom - top - h) // 2))
         if progress and n % 50 == 0:
             progress(n / len(tiles))
 

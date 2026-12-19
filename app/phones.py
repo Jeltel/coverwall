@@ -66,7 +66,7 @@ PHONES: dict[str, list[tuple[str, int, int]]] = {
     ],
     "Fairphone": [
         ("Fairphone 6", 1116, 2484),
-        ("Fairphone 5", 1224, 2770),
+        ("Fairphone 5", 1224, 2700),
         ("Fairphone 4", 1080, 2340),
         ("Fairphone 3 / 3+", 1080, 2160),
     ],

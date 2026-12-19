@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#121212">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <title>Coverwall</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v={{v}}">
 </head>
 <body>
 <header class="top">
@@ -89,7 +89,7 @@
       </label>
     </div>
     <label class="field">
-      <span>Tile size <output id="tileOut"></output></span>
+      <span>Tile size (about) <output id="tileOut"></output></span>
       <input id="tile" name="tile" type="range" min="20" max="400" step="5">
     </label>
     <div class="shape-wrap"><div id="shape" class="shape"></div></div>
@@ -171,6 +171,6 @@
   </figure>
 </template>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v={{v}}"></script>
 </body>
 </html>
