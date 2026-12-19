@@ -367,15 +367,19 @@ function drawPreview() {
   const box = $("previewBox");
   const canvas = $("preview");
   const dpr = window.devicePixelRatio || 1;
-  const room = box.clientWidth - 24; // padding
+  const pad = parseFloat(getComputedStyle(box).paddingLeft) * 2;
+  const room = box.clientWidth - pad;
+  // on a narrow screen the preview is pinned above the settings, so keep it short
+  const maxH = window.matchMedia("(max-width: 860px)").matches
+    ? window.innerHeight * 0.3 : Math.min(480, window.innerHeight * 0.55);
   let cssW, cssH;
   if (previewMode === "whole") {
-    const k = Math.min(room / w, Math.min(480, window.innerHeight * 0.55) / h);
+    const k = Math.min(room / w, maxH / h);
     cssW = w * k;
     cssH = h * k;
   } else { // top-left corner, one wallpaper pixel per CSS pixel
     cssW = Math.min(room, w);
-    cssH = Math.min(420, h);
+    cssH = Math.min(maxH, h);
   }
   canvas.width = Math.max(1, Math.round(cssW * dpr));
   canvas.height = Math.max(1, Math.round(cssH * dpr));
@@ -449,6 +453,7 @@ $("shuffle").addEventListener("click", () => {
   queuePreview();
 });
 new ResizeObserver(queuePreview).observe($("previewBox"));
+window.addEventListener("resize", queuePreview);
 
 // ---- generating ------------------------------------------------------------
 
