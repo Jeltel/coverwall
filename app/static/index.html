@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121212">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<title>Coverwall</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <img src="/static/icon.svg" alt="" class="logo">
+  <h1>Coverwall</h1>
+</header>
+
+<div class="layout">
+<form id="form" class="panel" autocomplete="off">
+  <fieldset>
+    <legend>Music</legend>
+    <div id="sources" class="seg" role="radiogroup" aria-label="Source"></div>
+    <p id="sourceHint" class="hint"></p>
+    <div id="keyWarning" class="warn" hidden>
+      No Last.fm API key is set. Put <code>LASTFM_API_KEY</code> in <code>.env</code> and restart.
+    </div>
+    <label class="field">
+      <span id="userLabel">User</span>
+      <input id="user" name="user" required maxlength="200" spellcheck="false">
+    </label>
+    <div class="row">
+      <label class="field">
+        <span>Period</span>
+        <select id="period" name="period">
+          <option value="7day">Last 7 days</option>
+          <option value="1month">Last month</option>
+          <option value="3month">Last 3 months</option>
+          <option value="6month">Last 6 months</option>
+          <option value="12month">Last year</option>
+          <option value="overall">All time</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Albums</span>
+        <input id="limit" name="limit" type="number" min="5" max="1000" step="5">
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Size</legend>
+    <div id="presets" class="chips" role="radiogroup" aria-label="Resolution presets"></div>
+    <div class="row">
+      <label class="field">
+        <span>Width</span>
+        <input id="width" name="width" type="number" min="320" max="7680" required>
+      </label>
+      <span class="times">×</span>
+      <label class="field">
+        <span>Height</span>
+        <input id="height" name="height" type="number" min="320" max="7680" required>
+      </label>
+    </div>
+    <label class="field">
+      <span>Tile size <output id="tileOut"></output></span>
+      <input id="tile" name="tile" type="range" min="20" max="400" step="5">
+    </label>
+    <div class="shape-wrap"><div id="shape" class="shape"></div></div>
+    <p id="gridInfo" class="hint"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Look</legend>
+    <label class="check">
+      <input id="weighting" name="weighting" type="checkbox">
+      <span>Bigger tiles for albums you play more</span>
+    </label>
+    <label class="field">
+      <span>Largest tile</span>
+      <select id="max_size" name="max_size">
+        <option value="1">1×1 (all equal)</option>
+        <option value="2">2×2</option>
+        <option value="3">3×3</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Brightness <output id="brightnessOut"></output></span>
+      <input id="brightness" name="brightness" type="range" min="0.1" max="1" step="0.05">
+    </label>
+    <label class="field">
+      <span>Gap between tiles <output id="gapOut"></output></span>
+      <input id="gap" name="gap" type="range" min="0" max="10" step="1">
+    </label>
+    <label class="field">
+      <span>Seed <small>(optional, same seed = same layout)</small></span>
+      <input id="seed" name="seed" type="number" min="0" placeholder="random">
+    </label>
+  </fieldset>
+
+  <label class="check">
+    <input id="refresh" type="checkbox">
+    <span>Fetch fresh data (otherwise cached for 6 hours)</span>
+  </label>
+
+  <button id="go" class="primary" type="submit">Generate wallpaper</button>
+  <div id="status" class="status" hidden>
+    <div class="bar"><div id="barFill"></div></div>
+    <span id="statusText"></span>
+  </div>
+</form>
+
+<main>
+  <section id="latest" class="latest" hidden>
+    <a id="latestLink" target="_blank" rel="noopener"><img id="latestImg" alt="Latest wallpaper"></a>
+    <div class="latest-meta">
+      <span id="latestMeta"></span>
+      <a id="latestDownload" class="button" download>Download</a>
+    </div>
+  </section>
+
+  <section>
+    <h2>Gallery</h2>
+    <p id="emptyGallery" class="hint" hidden>Nothing yet. Generate your first wallpaper.</p>
+    <div id="gallery" class="gallery"></div>
+  </section>
+</main>
+</div>
+
+<template id="cardTpl">
+  <figure class="card">
+    <a class="open" target="_blank" rel="noopener"><img loading="lazy" alt=""></a>
+    <figcaption>
+      <span class="meta"></span>
+      <span class="actions">
+        <button type="button" class="again" title="Use these settings">Reuse</button>
+        <a class="dl" title="Download" download>↓</a>
+        <button type="button" class="del" title="Delete" aria-label="Delete">✕</button>
+      </span>
+    </figcaption>
+  </figure>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+services:
+  coverwall:
+    build: .
+    container_name: coverwall
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Put these values in a file called .env (copy .env.example)
+      DEFAULT_SOURCE: "${DEFAULT_SOURCE:-listenbrainz}"  # listenbrainz, lastfm or deezer
+      LISTENBRAINZ_USER: "${LISTENBRAINZ_USER:-}"        # names filled in by default
+      LISTENBRAINZ_TOKEN: "${LISTENBRAINZ_TOKEN:-}"      # optional
+      DEEZER_USER: "${DEEZER_USER:-}"                    # profile number
+      LASTFM_USER: "${LASTFM_USER:-}"
+      LASTFM_API_KEY: "${LASTFM_API_KEY:-}"              # only works with Last.fm Pro
+    volumes:
+      - ./data:/data                         # covers, cache and generated wallpapers

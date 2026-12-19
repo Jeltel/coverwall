@@ -1,0 +1,11 @@
+# Your own data and settings
+data/
+.env
+docker-compose.override.yaml
+
+# Old scripts, kept only locally (they contain an API key)
+legacy/
+
+__pycache__/
+.pytest_cache/
+.venv/
