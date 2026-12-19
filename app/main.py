@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import collage, phones
+from . import collage
 from .sources import PERIODS, SOURCES, CoverCache, SourceError, history, local
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
@@ -164,8 +164,7 @@ def config():
         for s in SOURCES.values()
     ]
     return {"presets": PRESETS, "periods": PERIODS, "sources": sources, "defaults": DEFAULTS,
-            "folders": local.collections(LOCAL_DIR), "histories": history.collections(HISTORY_DIR),
-            "phones": phones.as_list()}
+            "folders": local.collections(LOCAL_DIR), "histories": history.collections(HISTORY_DIR)}
 
 
 @app.post("/api/generate")

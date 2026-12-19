@@ -177,7 +177,7 @@ def test_too_few_albums_gives_a_clear_message(client):
     assert "tile size of about" in job["error"]
 
 
-def test_grayscale_download_and_phones(client):
+def test_grayscale_download(client):
     body = {"source": "deezer", "user": "42", "width": 640, "height": 360, "tile": 80}
     name = wait(client, client.post("/api/generate", json=body).json()["id"])["file"]
     r = client.get(f"/wallpapers/{name}?gray=true&download=true")
@@ -189,9 +189,6 @@ def test_grayscale_download_and_phones(client):
     client.delete(f"/api/wallpapers/{name}")
     assert client.get(f"/wallpapers/{name}?gray=true").status_code == 404
 
-    phones = client.get("/api/config").json()["phones"]
-    assert {"brand": "Apple", "model": "iPhone 17 Pro Max", "width": 1320, "height": 2868} in phones
-    assert all(p["width"] < p["height"] for p in phones)
 
 
 def test_phone_size_is_filled_and_page_is_versioned(client):
@@ -204,8 +201,7 @@ def test_phone_size_is_filled_and_page_is_versioned(client):
 
     html = client.get("/").text
     assert "{{v}}" not in html and "/static/app.js?v=" in html
-    fp5 = [p for p in client.get("/api/config").json()["phones"] if p["model"] == "Fairphone 5"]
-    assert fp5 == [{"brand": "Fairphone", "model": "Fairphone 5", "width": 1224, "height": 2700}]
+    assert "phones" not in client.get("/api/config").json()
 
 
 def test_download_keeps_and_unsaved_ones_expire(client):

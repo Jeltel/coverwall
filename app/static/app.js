@@ -5,7 +5,6 @@ const form = $("form");
 const STORE = "coverwall-settings";
 const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "gray", "seed", "date_from", "date_to"];
 let presets = [];
-let phones = [];
 let sources = [];
 let source = "listenbrainz";
 let users = {}; // last used user name per source
@@ -179,48 +178,21 @@ function refreshDerived() {
 
   queuePreview();
 
-  // keep the phone list in step with the size (several models share a resolution)
-  const chosen = phones[$("phone").value];
-  if (!chosen || chosen.width !== w || chosen.height !== h) {
-    const i = phones.findIndex((p) => p.width === w && p.height === h);
-    $("phone").value = i >= 0 ? String(i) : "";
-  }
   for (const btn of $("presets").children) {
     const p = presets[btn.dataset.i];
     btn.setAttribute("aria-checked", String(p && p.width === w && p.height === h));
   }
 }
 
-function renderPhones() {
-  const select = $("phone");
-  const groups = {};
-  phones.forEach((p, i) => {
-    if (!groups[p.brand]) {
-      groups[p.brand] = document.createElement("optgroup");
-      groups[p.brand].label = p.brand;
-      select.append(groups[p.brand]);
-    }
-    const o = document.createElement("option");
-    o.value = String(i);
-    o.textContent = `${p.model} · ${p.width}×${p.height}`;
-    groups[p.brand].append(o);
-  });
-  select.addEventListener("change", () => {
-    const p = phones[select.value];
-    if (!p) return;
-    form.width.value = p.width;
-    form.height.value = p.height;
-    // phones are narrow: pick a tile size that gives about 12 columns
-    form.tile.value = Math.max(40, Math.round(p.width / 12 / 5) * 5);
-    refreshDerived();
-    save();
-  });
+function renderDevice() {
   $("thisDevice").addEventListener("click", () => {
     const dpr = window.devicePixelRatio || 1;
     const a = Math.round(screen.width * dpr), b = Math.round(screen.height * dpr);
     const portrait = window.matchMedia("(pointer: coarse)").matches;  // phones and tablets: portrait
     form.width.value = portrait ? Math.min(a, b) : Math.max(a, b);
     form.height.value = portrait ? Math.max(a, b) : Math.min(a, b);
+    // phones are narrow: a tile size that gives about 12 columns
+    if (portrait) form.tile.value = Math.max(40, Math.round(Math.min(a, b) / 12 / 5) * 5);
     refreshDerived();
     save();
   });
@@ -255,9 +227,7 @@ function renderPresets() {
   box.append(swap);
 }
 
-form.addEventListener("input", (e) => {
-  // the phone picker sets the size itself on "change"; reacting here first would reset it
-  if (e.target.id === "phone") return;
+form.addEventListener("input", () => {
   refreshDerived();
   save();
 });
@@ -593,8 +563,7 @@ async function loadGallery() {
 (async () => {
   const cfg = await api("/api/config");
   presets = cfg.presets;
-  phones = cfg.phones ?? [];
-  renderPhones();
+  renderDevice();
   sources = cfg.sources;
   folders = cfg.folders ?? [];
   histories = cfg.histories ?? [];

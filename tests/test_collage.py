@@ -129,8 +129,8 @@ SCREENS = [(2560, 1440), (1920, 1080), (3840, 2160), (3440, 1440), (5120, 1440)]
 
 
 def test_grid_fills_exactly_and_nearly_square():
-    from app import phones
-    screens = SCREENS + [(p["width"], p["height"]) for p in phones.as_list()]
+    phones = [(1320, 2868), (1206, 2622), (1080, 2340), (1224, 2700), (1440, 3120), (750, 1334)]
+    screens = SCREENS + phones
     for w, h in screens:
         for tile in range(40, 161, 10):
             cols, rows = collage.grid_size(w, h, tile)
