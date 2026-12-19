@@ -92,7 +92,6 @@
       <span>Tile size (about) <output id="tileOut"></output></span>
       <input id="tile" name="tile" type="range" min="20" max="400" step="5">
     </label>
-    <div class="shape-wrap"><div id="shape" class="shape"></div></div>
     <p id="gridInfo" class="hint"></p>
   </fieldset>
 
@@ -118,6 +117,10 @@
       <span>Gap between tiles <output id="gapOut"></output></span>
       <input id="gap" name="gap" type="range" min="0" max="10" step="1">
     </label>
+    <label class="check">
+      <input id="gray" name="gray" type="checkbox">
+      <span>Black and white</span>
+    </label>
     <label class="field">
       <span>Seed <small>(optional, same seed = same layout)</small></span>
       <input id="seed" name="seed" type="number" min="0" placeholder="random">
@@ -137,11 +140,29 @@
 </form>
 
 <main>
+  <section class="preview">
+    <div class="section-head">
+      <h2>Preview</h2>
+      <div id="previewMode" class="seg compact" role="radiogroup" aria-label="Preview size">
+        <button type="button" role="radio" data-mode="whole" aria-checked="true">Whole screen</button>
+        <button type="button" role="radio" data-mode="actual" aria-checked="false" title="The top-left corner at 100%, so you see the real tile size and gap">Actual size</button>
+      </div>
+      <button id="shuffle" type="button" class="secondary" title="Another random layout">Shuffle</button>
+    </div>
+    <div id="previewBox" class="preview-box"><canvas id="preview" aria-label="Preview of the wallpaper with sample covers"></canvas></div>
+    <p id="previewNote" class="hint"></p>
+  </section>
+
   <section id="latest" class="latest" hidden>
-    <a id="latestLink" target="_blank" rel="noopener"><img id="latestImg" alt="Latest wallpaper"></a>
+    <div class="section-head">
+      <h2 id="latestTitle">Result</h2>
+      <span id="latestState" class="hint"></span>
+    </div>
+    <a id="latestLink" target="_blank" rel="noopener"><img id="latestImg" alt="Generated wallpaper"></a>
     <div class="latest-meta">
       <span id="latestMeta"></span>
       <span class="latest-actions">
+        <button id="saveBtn" type="button" class="secondary">Save to gallery</button>
         <a id="latestGray" class="button ghost" download title="Download a black-and-white copy">B&amp;W</a>
         <a id="latestDownload" class="button" download>Download</a>
       </span>

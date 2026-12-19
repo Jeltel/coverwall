@@ -99,14 +99,6 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 }
 .chips button[aria-checked=true] { border-color: var(--accent); background: #2a1210; }
 
-.shape-wrap { display: flex; justify-content: center; align-items: center; height: 120px; margin-bottom: 6px; }
-.shape {
-  border: 1px solid var(--muted);
-  border-radius: 3px;
-  background-color: var(--bg);
-  max-width: 100%;
-  max-height: 100%;
-}
 
 .hint { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
 #sourceHint { margin-bottom: 12px; }
@@ -192,3 +184,19 @@ input[type=date] {
 .latest-actions { display: flex; gap: 8px; }
 a.button.ghost { background: none; border: 1px solid var(--line); color: var(--text); font-weight: 500; }
 a.button.ghost:hover { background: none; border-color: var(--muted); }
+
+.section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.section-head h2 { margin: 0; }
+.seg.compact { margin: 0; flex-wrap: nowrap; }
+.seg.compact button { flex: 0 0 auto; padding: 4px 10px; }
+.preview { margin-bottom: 28px; }
+.preview-box {
+  display: flex; justify-content: center; align-items: center;
+  background: #0a0a0a; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px; min-height: 120px; overflow: hidden;
+}
+.preview-box canvas { display: block; max-width: 100%; }
+.preview .hint { margin-top: 8px; }
+#previewNote.warn-text { color: #ffb4a8; }
+
+[hidden] { display: none !important; }

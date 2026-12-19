@@ -1,6 +1,7 @@
 import importlib
 import json
 import time
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
@@ -57,14 +58,22 @@ def test_generate_gallery_delete(client):
     job = wait(client, client.post("/api/generate", json=body).json()["id"])
     assert job["status"] == "done", job
     name = job["file"]
+    new = job["wallpaper"]
+    assert new["file"] == name and new["saved"] is False
+    assert new["source"] == "deezer" and new["seed"] == 7 and new["albums"] == 40 and new["width"] == 640
 
+    # generated, but not in the gallery until it is saved
+    assert client.get("/api/wallpapers").json() == []
+    assert client.get(f"/wallpapers/{name}").status_code == 200
+    assert client.get(f"/thumbs/{name}").status_code == 200
+    saved = client.post(f"/api/wallpapers/{name}/save").json()
+    assert saved["saved"] is True and saved["seed"] == 7
+    assert client.post(f"/api/wallpapers/{name}/save").json()["saved"] is True  # twice is fine
     items = client.get("/api/wallpapers").json()
-    assert items[0]["file"] == name
-    assert items[0]["source"] == "deezer" and items[0]["seed"] == 7 and items[0]["albums"] == 40 and items[0]["width"] == 640
+    assert [i["file"] for i in items] == [name] and items[0]["albums"] == 40
 
     r = client.get(f"/wallpapers/{name}?download=true")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
-    assert client.get(f"/thumbs/{name}").status_code == 200
 
     assert client.delete(f"/api/wallpapers/{name}").json() == {"ok": True}
     assert client.get("/api/wallpapers").json() == []
@@ -109,7 +118,7 @@ def test_local_folder_uses_random_sizes(tmp_path, client, monkeypatch):
     body = {"source": "local", "user": "old", "width": 640, "height": 360, "tile": 160, "weighting": True}
     job = wait(client, client.post("/api/generate", json=body).json()["id"])
     assert job["status"] == "done", job
-    meta = client.get("/api/wallpapers").json()[0]
+    meta = job["wallpaper"]
     assert meta["weighting"] is False and meta["albums"] == 4
 
 
@@ -156,7 +165,7 @@ def test_history_upload_and_generate(tmp_path, client, monkeypatch):
             "tile": 160, "date_from": "2000-01-01"}
     job = wait(client, client.post("/api/generate", json=body).json()["id"])
     assert job["status"] == "done", job
-    meta = client.get("/api/wallpapers").json()[0]
+    meta = job["wallpaper"]
     assert meta["albums"] == 6 and meta["weighting"] is True and meta["date_from"] == "2000-01-01"
 
 
@@ -197,3 +206,43 @@ def test_phone_size_is_filled_and_page_is_versioned(client):
     assert "{{v}}" not in html and "/static/app.js?v=" in html
     fp5 = [p for p in client.get("/api/config").json()["phones"] if p["model"] == "Fairphone 5"]
     assert fp5 == [{"brand": "Fairphone", "model": "Fairphone 5", "width": 1224, "height": 2700}]
+
+
+def test_download_keeps_and_unsaved_ones_expire(client):
+    from app import main
+    body = {"source": "deezer", "user": "42", "width": 640, "height": 360, "tile": 80, "seed": 1}
+    kept = wait(client, client.post("/api/generate", json=body).json()["id"])["file"]
+    dropped = wait(client, client.post("/api/generate", json=body).json()["id"])["file"]
+    assert kept != dropped and client.get("/api/wallpapers").json() == []
+
+    assert client.get(f"/wallpapers/{kept}?download=true&gray=true").status_code == 200
+    assert [i["file"] for i in client.get("/api/wallpapers").json()] == [kept]
+
+    assert client.get(f"/wallpapers/{dropped}?gray=true").status_code == 200  # viewing keeps nothing
+    main._prune_pending(max_age=-1)
+    assert client.get(f"/wallpapers/{dropped}").status_code == 404
+    assert not any(main.PENDING.iterdir()) and not (main.GRAY / dropped).exists()
+    assert client.get(f"/wallpapers/{kept}").status_code == 200  # saved ones are never pruned
+
+
+def test_black_and_white_option(client):
+    body = {"source": "deezer", "user": "42", "width": 640, "height": 360, "tile": 80, "gray": True}
+    job = wait(client, client.post("/api/generate", json=body).json()["id"])
+    assert job["status"] == "done" and job["wallpaper"]["gray"] is True
+    from io import BytesIO
+    assert Image.open(BytesIO(client.get(f"/wallpapers/{job['file']}").content)).mode == "L"
+    assert client.get("/api/config").json()["defaults"]["gray"] is False
+
+
+def test_samples_for_the_preview(tmp_path, client):
+    from app import main
+    assert client.get("/api/samples").json() == []
+    for i in range(3):
+        Image.new("RGB", (900, 600), (i * 80, 50, 50)).save(main.cache.covers / f"c{i}.jpg")
+    (main.cache.covers / "broken.jpg").write_bytes(b"no image")
+    (main.cache.covers / "half.jpg.part").write_bytes(b"x")
+    names = client.get("/api/samples").json()
+    assert len(names) == 3 and client.get("/api/samples").json() == names
+    r = client.get(f"/samples/{names[0]}")
+    assert r.status_code == 200 and Image.open(BytesIO(r.content)).size == (300, 300)
+    assert client.get("/samples/..%2F.env").status_code == 404

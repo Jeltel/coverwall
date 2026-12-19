@@ -1,6 +1,7 @@
 """Web interface for the coverwall generator."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -10,12 +11,14 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from . import collage, phones
@@ -38,6 +41,13 @@ COLLECTION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 STATIC = Path(__file__).parent / "static"
 WALLPAPERS = DATA_DIR / "wallpapers"
 THUMBS = WALLPAPERS / "thumbs"
+PENDING = WALLPAPERS / ".new"  # generated but not saved or downloaded yet
+GRAY = WALLPAPERS / ".gray"
+PENDING_MAX_AGE = 3600  # unsaved wallpapers are removed after an hour
+SAMPLES = DATA_DIR / "samples"
+SAMPLE_COUNT = 60
+SAMPLE_RE = re.compile(r"^[0-9a-f]{16}\.jpg$")
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 NAME_RE = re.compile(r"^[0-9]{8}-[0-9]{6}(-[0-9]+)?_[0-9]+x[0-9]+\.jpg$")
 
 PRESETS = [
@@ -50,12 +60,12 @@ PRESETS = [
 DEFAULTS = {
     "source": DEFAULT_SOURCE, "users": DEFAULT_USERS, "period": "12month", "limit": 200,
     "width": 2560, "height": 1440, "tile": 80,
-    "weighting": True, "brightness": 0.6, "gap": 1, "max_size": 3,
+    "weighting": True, "brightness": 0.6, "gap": 1, "max_size": 3, "gray": False,
 }
 
 app = FastAPI(title="Coverwall", docs_url=None, redoc_url=None)
-WALLPAPERS.mkdir(parents=True, exist_ok=True)
-THUMBS.mkdir(parents=True, exist_ok=True)
+for folder in (WALLPAPERS, THUMBS, PENDING, SAMPLES):
+    folder.mkdir(parents=True, exist_ok=True)
 cache = CoverCache(DATA_DIR, API_KEYS, local_dir=LOCAL_DIR, history_dir=HISTORY_DIR)
 HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 worker = ThreadPoolExecutor(max_workers=1)  # one render at a time keeps memory use flat
@@ -75,6 +85,7 @@ class GenerateRequest(BaseModel):
     brightness: float = Field(0.6, ge=0.1, le=1.0)
     gap: int = Field(1, ge=0, le=20)
     max_size: int = Field(3, ge=1, le=3)
+    gray: bool = False
     seed: int | None = Field(None, ge=0, le=2**31 - 1)
     refresh: bool = False
     date_from: date | None = None  # history files only; overrides the period
@@ -89,7 +100,7 @@ def _update(job_id: str, **fields) -> None:
 def _unique_name(width: int, height: int) -> str:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     name, n = f"{stamp}_{width}x{height}.jpg", 1
-    while (WALLPAPERS / name).exists():
+    while (WALLPAPERS / name).exists() or (PENDING / name).exists():
         n += 1
         name = f"{stamp}-{n}_{width}x{height}.jpg"
     return name
@@ -117,16 +128,20 @@ def _run(job_id: str, req: GenerateRequest) -> None:
             progress=lambda f: _update(job_id, step="Drawing", progress=round(0.55 + 0.4 * f, 3)),
         )
 
+        if req.gray:
+            image = ImageOps.grayscale(image)
+
         _update(job_id, step="Saving", progress=0.96)
+        _prune_pending()
         name = _unique_name(req.width, req.height)
-        image.save(WALLPAPERS / name, "JPEG", quality=95, optimize=True)
-        image.thumbnail((480, 480))
-        image.save(THUMBS / name, "JPEG", quality=85)
+        # It stays in PENDING until it is saved or downloaded, so the gallery only holds keepers.
+        image.save(PENDING / name, "JPEG", quality=95, optimize=True)
         meta = req.model_dump(mode="json", exclude={"refresh"}) | {
             "weighting": weighting, "seed": seed, "albums": len(albums), "tiles": len(tiles), "created": time.time(),
         }
-        (WALLPAPERS / f"{name}.json").write_text(json.dumps(meta, indent=1), "utf-8")
-        _update(job_id, status="done", step="Done", progress=1.0, file=name)
+        (PENDING / f"{name}.json").write_text(json.dumps(meta, indent=1), "utf-8")
+        _update(job_id, status="done", step="Done", progress=1.0, file=name,
+                wallpaper={"file": name, "saved": False, "size": (PENDING / name).stat().st_size, **meta})
     except collage.NotEnoughAlbums as e:
         tile = collage.suggest_tile(req.width, req.height, e.albums, req.tile)
         cols, rows = collage.grid_size(req.width, req.height, req.tile)
@@ -180,12 +195,50 @@ def job(job_id: str):
 
 
 def _checked(name: str) -> Path:
+    """The wallpaper's file, saved or still pending."""
     if not NAME_RE.match(name):
         raise HTTPException(404, "not found")
+    for folder in (WALLPAPERS, PENDING):
+        if (folder / name).is_file():
+            return folder / name
+    raise HTTPException(404, "not found")
+
+
+def _remove(folder: Path, name: str) -> None:
+    for path in (folder / name, folder / f"{name}.json", THUMBS / name, GRAY / name):
+        path.unlink(missing_ok=True)
+
+
+def _prune_pending(max_age: float = PENDING_MAX_AGE) -> None:
+    """Forget wallpapers that were generated but never saved or downloaded."""
+    cutoff = time.time() - max_age
+    for path in PENDING.glob("*.jpg"):
+        if path.stat().st_mtime < cutoff:
+            _remove(PENDING, path.name)
+
+
+def _make_thumb(name: str) -> None:
+    with Image.open(WALLPAPERS / name) as im:
+        im.thumbnail((480, 480))
+        im.save(THUMBS / name, "JPEG", quality=85)
+
+
+def _meta(path: Path) -> dict:
+    meta_path = path.with_name(f"{path.name}.json")
+    return json.loads(meta_path.read_text("utf-8")) if meta_path.exists() else {}
+
+
+def _save(name: str) -> dict:
+    """Move a pending wallpaper into the gallery (nothing happens if it is there already)."""
+    path = _checked(name)
+    if path.parent == PENDING:
+        meta_path = PENDING / f"{name}.json"
+        if meta_path.exists():
+            meta_path.replace(WALLPAPERS / meta_path.name)
+        path.replace(WALLPAPERS / name)
+        _make_thumb(name)
     path = WALLPAPERS / name
-    if not path.is_file():
-        raise HTTPException(404, "not found")
-    return path
+    return {"file": name, "saved": True, "size": path.stat().st_size, **_meta(path)}
 
 
 @app.get("/api/wallpapers")
@@ -194,15 +247,20 @@ def wallpapers():
     for path in sorted(WALLPAPERS.glob("*.jpg"), reverse=True):
         if not NAME_RE.match(path.name):
             continue
-        meta_path = WALLPAPERS / f"{path.name}.json"
-        meta = json.loads(meta_path.read_text("utf-8")) if meta_path.exists() else {}
-        items.append({"file": path.name, "size": path.stat().st_size, **meta})
+        items.append({"file": path.name, "saved": True, "size": path.stat().st_size, **_meta(path)})
     return items
+
+
+@app.post("/api/wallpapers/{name}/save")
+def save_wallpaper(name: str):
+    return _save(name)
 
 
 @app.get("/wallpapers/{name}")
 def wallpaper(name: str, download: bool = False, gray: bool = False):
     path = _checked(name)
+    if download and path.parent == PENDING:  # downloading keeps it, just like saving
+        path = WALLPAPERS / _save(name)["file"]
     if not gray:
         return FileResponse(path, media_type="image/jpeg", filename=name if download else None)
     data = _grayscale(path)
@@ -212,11 +270,9 @@ def wallpaper(name: str, download: bool = False, gray: bool = False):
 
 def _grayscale(path: Path) -> bytes:
     """A black-and-white copy, made on request and kept next to the original."""
-    gray_path = THUMBS.parent / ".gray" / path.name
+    gray_path = GRAY / path.name
     if gray_path.is_file() and gray_path.stat().st_mtime >= path.stat().st_mtime:
         return gray_path.read_bytes()
-    from io import BytesIO
-    from PIL import Image, ImageOps
     with Image.open(path) as im:
         out = BytesIO()
         ImageOps.grayscale(im).save(out, "JPEG", quality=95, optimize=True)
@@ -227,19 +283,47 @@ def _grayscale(path: Path) -> bytes:
 
 @app.get("/thumbs/{name}")
 def thumb(name: str):
-    _checked(name)
+    original = _checked(name)
     path = THUMBS / name
-    return FileResponse(path if path.is_file() else WALLPAPERS / name, media_type="image/jpeg")
+    return FileResponse(path if path.is_file() else original, media_type="image/jpeg")
 
 
 @app.delete("/api/wallpapers/{name}")
 def delete_wallpaper(name: str):
     path = _checked(name)
-    path.unlink()
-    (THUMBS / name).unlink(missing_ok=True)
-    (WALLPAPERS / f"{name}.json").unlink(missing_ok=True)
-    (WALLPAPERS / ".gray" / name).unlink(missing_ok=True)
+    _remove(path.parent, name)
     return {"ok": True}
+
+
+@app.get("/api/samples")
+def samples():
+    """Small covers for the live preview, taken from the covers you already have."""
+    have = {p.name for p in SAMPLES.glob("*.jpg")}
+    if len(have) < SAMPLE_COUNT:
+        candidates = {}
+        for folder in (cache.covers, LOCAL_DIR):
+            if folder.is_dir():
+                for p in folder.rglob("*"):
+                    if p.suffix.lower() in IMAGE_SUFFIXES and p.is_file():
+                        candidates[hashlib.sha1(str(p).encode()).hexdigest()[:16] + ".jpg"] = p
+        fresh = [n for n in candidates if n not in have]
+        for n in random.sample(fresh, min(len(fresh), SAMPLE_COUNT - len(have))):
+            try:
+                with Image.open(candidates[n]) as im:
+                    im.draft("RGB", (300, 300))  # JPEG: decode at a smaller size, much faster
+                    ImageOps.fit(im.convert("RGB"), (300, 300), Image.LANCZOS).save(SAMPLES / n, "JPEG", quality=85)
+                have.add(n)
+            except (OSError, ValueError):
+                continue
+    return sorted(have)
+
+
+@app.get("/samples/{name}")
+def sample(name: str):
+    if not SAMPLE_RE.match(name) or not (SAMPLES / name).is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(SAMPLES / name, media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.put("/api/history/{collection}/{filename}")
@@ -286,7 +370,6 @@ def index():
 
 def _static_version() -> str:
     """Changes whenever a static file changes, so browsers never keep an old script."""
-    import hashlib
     digest = hashlib.sha1()
     for path in sorted(STATIC.rglob("*")):
         if path.is_file():
@@ -295,6 +378,7 @@ def _static_version() -> str:
 
 
 STATIC_VERSION = _static_version()
+_prune_pending()  # leftovers from before a restart
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

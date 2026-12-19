@@ -4,7 +4,7 @@ Turn the albums you listen to most into a desktop (or phone) wallpaper: a mosaic
 
 ![Coverwall: settings on the left, the latest wallpaper and the gallery on the right](docs/screenshot.png)
 
-It runs as a small web app. Pick a source and a screen size, press **Generate**, and download the result. Earlier wallpapers stay in the gallery.
+It runs as a small web app. Pick a source and a screen size, watch the live preview while you adjust the look, press **Generate**, and save or download the result. Only the wallpapers you save or download stay in the gallery.
 
 ## Sources
 
@@ -83,6 +83,7 @@ Then point the proxy at `coverwall:8080`.
 
 ## Options in the page
 
+- **Preview:** shows every setting at once (grid, tile sizes, gap, brightness, black and white), drawn in the browser with sample covers from your own cover cache. **Whole screen** shows the full wallpaper scaled down; **Actual size** shows the top-left corner at 100%, so you see how big the tiles and gaps really are. **Shuffle** draws another random layout. The real wallpaper uses your albums and its own layout.
 - **Size:** presets from Full HD to 4K and ultrawide, or any width and height. Use **Rotate** for a portrait screen.
 - **Phone:** pick your model (recent iPhones, Galaxy, Pixel and a few others) to get its exact resolution, or open the page on your phone and press **This device**. The list is in `app/phones.py`; add a line for a missing model.
 - **Tile size (about):** the edge of the smallest tile. The grid always fills the screen exactly with whole covers: the app picks columns and rows close to this size, so a tile may become 95 × 96 px instead of 90. The last pixel or two of a not-quite-square tile go into the black gap; anything more is cropped from the cover. On screens where the size divides evenly (QHD with 80 px) the tiles are exactly square.
@@ -91,7 +92,8 @@ Then point the proxy at `coverwall:8080`.
 - **Brightness:** wallpapers are dimmed to 60% by default, so icons stay readable.
 - **Gap:** the black line between tiles.
 - **Every album appears once.** With few albums the tiles get bigger; if they still cannot fill the screen, the page tells you and suggests a tile size that works.
-- **B&W:** download a black-and-white copy of any wallpaper.
+- **Black and white:** makes the wallpaper itself black and white. **B&W** in the gallery downloads a black-and-white copy of a colour wallpaper.
+- **Saving:** a new wallpaper is not in the gallery until you press **Save to gallery** or download it. Unsaved ones are removed after an hour.
 - **Seed:** the same seed with the same albums gives the same layout. **Reuse** in the gallery copies all settings of an earlier wallpaper.
 
 Album lists are cached for 6 hours and covers are kept, so a second wallpaper is quick. Tick **Fetch fresh data** to ask the source again.

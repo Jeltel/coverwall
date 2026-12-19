@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const form = $("form");
 const STORE = "coverwall-settings";
-const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "seed", "date_from", "date_to"];
+const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "gray", "seed", "date_from", "date_to"];
 let presets = [];
 let phones = [];
 let sources = [];
@@ -177,15 +177,7 @@ function refreshDerived() {
   const exact = Number.isInteger(cw) && cw === ch;
   $("gridInfo").textContent = `${cols} × ${rows} tiles of ${exact ? "" : "about "}${fmt(cw)} × ${fmt(ch)} px · fills the screen exactly`;
 
-  // Little outline of the screen with the grid drawn in.
-  const scale = Math.min(300 / w, 120 / h);
-  const shape = $("shape");
-  shape.style.width = `${w * scale}px`;
-  shape.style.height = `${h * scale}px`;
-  shape.style.backgroundImage = cw * scale >= 3
-    ? "linear-gradient(to right, #ffffff22 1px, transparent 1px), linear-gradient(to bottom, #ffffff22 1px, transparent 1px)"
-    : "none";
-  shape.style.backgroundSize = `${cw * scale}px ${ch * scale}px`;
+  queuePreview();
 
   // keep the phone list in step with the size (several models share a resolution)
   const chosen = phones[$("phone").value];
@@ -270,6 +262,194 @@ form.addEventListener("input", (e) => {
   save();
 });
 
+// ---- live preview ----------------------------------------------------------
+// Draws the wallpaper in the browser with sample covers, using the same grid, layout rules,
+// gap, brightness and black-and-white as the server, so every slider shows its effect at once.
+
+let samples = []; // loaded <img> elements; coloured squares until they arrive
+let previewSeed = Math.floor(Math.random() * 2 ** 31);
+let previewMode = "whole";
+let previewQueued = false;
+let layoutCache = { key: "", tiles: null, enough: true };
+
+function mulberry32(a) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Same rules as layout() in app/collage.py (the random numbers differ, so the arrangement does too).
+const FLAT_WEIGHTS = [0.1, 0.4, 0.5];
+const SIZE_BIAS = [0, 0.5, 1, 2, 4, 8, 16];
+function sizeWeights(q) {
+  return [0.05 + 2 * (1 - q) ** 2, 0.5 + 0.5 * (1 - Math.abs(2 * q - 1)), 0.02 + 3 * q ** 3];
+}
+
+function fillGrid(cols, rows, albums, weighting, maxSize, bias, rand, repeat) {
+  const occupied = new Uint8Array(cols * rows);
+  const shuffled = () => {
+    const a = Array.from({ length: albums }, (_, i) => i);
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  let pool = shuffled();
+  const tiles = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (occupied[y * cols + x]) continue;
+      if (!pool.length) {
+        if (!repeat) return null;
+        pool = shuffled();
+      }
+      const album = pool.pop();
+      let fits = 0;
+      for (let size = 1; size <= maxSize; size++) {
+        if (y + size > rows || x + size > cols) break;
+        let free = true;
+        for (let yy = y; yy < y + size && free; yy++) if (occupied[yy * cols + x + size - 1]) free = false;
+        for (let xx = x; xx < x + size - 1 && free; xx++) if (occupied[(y + size - 1) * cols + xx]) free = false;
+        if (!free) break;
+        fits = size;
+      }
+      const q = albums === 1 ? 1 : 1 - album / (albums - 1); // album 0 is the most played
+      const weights = (weighting ? sizeWeights(q) : FLAT_WEIGHTS).slice(0, fits).map((w, i) => w * ((i + 1) ** 2) ** bias);
+      let r = rand() * weights.reduce((a, b) => a + b, 0);
+      let size = 1;
+      while (size < fits && (r -= weights[size - 1]) > 0) size++;
+      for (let yy = y; yy < y + size; yy++) for (let xx = x; xx < x + size; xx++) occupied[yy * cols + xx] = 1;
+      tiles.push({ x, y, size, album });
+    }
+  }
+  return tiles;
+}
+
+function previewLayout(cols, rows, albums, weighting, maxSize) {
+  const key = [cols, rows, albums, weighting, maxSize, previewSeed].join("/");
+  if (layoutCache.key === key) return layoutCache;
+  let tiles = null;
+  if (albums * maxSize * maxSize >= cols * rows) {
+    for (const bias of SIZE_BIAS) {
+      tiles = fillGrid(cols, rows, albums, weighting, maxSize, bias, mulberry32(previewSeed + bias * 1000), false);
+      if (tiles) break;
+    }
+  }
+  const enough = !!tiles;
+  if (!tiles) tiles = fillGrid(cols, rows, albums, weighting, maxSize, 0, mulberry32(previewSeed), true);
+  layoutCache = { key, tiles, enough };
+  return layoutCache;
+}
+
+function queuePreview() {
+  if (previewQueued) return;
+  previewQueued = true;
+  requestAnimationFrame(drawPreview);
+}
+
+function drawPreview() {
+  previewQueued = false;
+  const w = Math.max(1, Number(form.width.value) || 1);
+  const h = Math.max(1, Number(form.height.value) || 1);
+  const t = Math.max(1, Number(form.tile.value) || 1);
+  const gap = Number(form.gap.value) || 0;
+  const maxSize = Number(form.max_size.value) || 1;
+  const albums = Math.max(1, Number(form.limit.value) || 1);
+  const src = sources.find((x) => x.key === source);
+  const weighting = form.weighting.checked && src?.has_playcounts !== false;
+  const [cols, rows] = gridSize(w, h, t);
+  const { tiles, enough } = previewLayout(cols, rows, albums, weighting, maxSize);
+
+  const box = $("previewBox");
+  const canvas = $("preview");
+  const dpr = window.devicePixelRatio || 1;
+  const room = box.clientWidth - 24; // padding
+  let cssW, cssH;
+  if (previewMode === "whole") {
+    const k = Math.min(room / w, Math.min(480, window.innerHeight * 0.55) / h);
+    cssW = w * k;
+    cssH = h * k;
+  } else { // top-left corner, one wallpaper pixel per CSS pixel
+    cssW = Math.min(room, w);
+    cssH = Math.min(420, h);
+  }
+  canvas.width = Math.max(1, Math.round(cssW * dpr));
+  canvas.height = Math.max(1, Math.round(cssH * dpr));
+  canvas.style.width = `${canvas.width / dpr}px`;
+  canvas.style.height = `${canvas.height / dpr}px`;
+  const s = canvas.width / (previewMode === "whole" ? w : cssW); // canvas pixels per wallpaper pixel
+
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = "high";
+  const xs = Array.from({ length: cols + 1 }, (_, i) => pyRound((i * w) / cols));
+  const ys = Array.from({ length: rows + 1 }, (_, j) => pyRound((j * h) / rows));
+  const smuggle = gap > 0 ? 2 : 0; // as MAX_SMUGGLE in collage.py
+  for (const tile of tiles) {
+    const left = xs[tile.x], right = xs[tile.x + tile.size];
+    const top = ys[tile.y], bottom = ys[tile.y + tile.size];
+    if (left * s > canvas.width || top * s > canvas.height) continue;
+    let cw = Math.max(1, right - left - 2 * gap), ch = Math.max(1, bottom - top - 2 * gap);
+    if (cw > ch) cw -= Math.min(cw - ch, smuggle);
+    else if (ch > cw) ch -= Math.min(ch - cw, smuggle);
+    const dx = (left + Math.floor((right - left - cw) / 2)) * s;
+    const dy = (top + Math.floor((bottom - top - ch) / 2)) * s;
+    const img = samples.length ? samples[tile.album % samples.length] : null;
+    if (img) {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const sw = cw >= ch ? side : (side * cw) / ch;
+      const sh = cw >= ch ? (side * ch) / cw : side;
+      ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, dx, dy, cw * s, ch * s);
+    } else {
+      ctx.fillStyle = `hsl(${(tile.album * 137.5) % 360} 35% ${30 + (tile.album % 5) * 6}%)`;
+      ctx.fillRect(dx, dy, cw * s, ch * s);
+    }
+  }
+  // brightness and black-and-white are filters on top, so those sliders cost nothing
+  canvas.style.filter = `brightness(${form.brightness.value})${form.gray.checked ? " grayscale(1)" : ""}`;
+
+  const note = $("previewNote");
+  note.classList.toggle("warn-text", !enough);
+  if (!enough) {
+    note.textContent = `${albums} albums cannot fill ${cols} × ${rows} cells without repeating one, so generating will fail. Choose more albums, a bigger largest tile or bigger tiles.`;
+  } else if (previewMode === "whole") {
+    note.textContent = `${samples.length ? "Sample covers from your cache" : "Coloured squares stand in for covers"}. The real wallpaper uses the albums from your source and its own random layout.`;
+  } else {
+    note.textContent = "The top-left corner at actual size: this is how big the tiles and gaps really are.";
+  }
+}
+
+async function loadSamples() {
+  let names = [];
+  try { names = await api("/api/samples"); } catch { return; }
+  const loaded = await Promise.all(names.map((n) => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = `/samples/${n}`;
+  })));
+  samples = loaded.filter(Boolean);
+  queuePreview();
+}
+
+for (const btn of $("previewMode").children) {
+  btn.addEventListener("click", () => {
+    previewMode = btn.dataset.mode;
+    for (const b of $("previewMode").children) b.setAttribute("aria-checked", String(b === btn));
+    queuePreview();
+  });
+}
+$("shuffle").addEventListener("click", () => {
+  previewSeed = Math.floor(Math.random() * 2 ** 31);
+  queuePreview();
+});
+new ResizeObserver(queuePreview).observe($("previewBox"));
+
 // ---- generating ------------------------------------------------------------
 
 function showStatus(text, frac, error = false) {
@@ -300,9 +480,10 @@ form.addEventListener("submit", async (e) => {
       if (job.status === "running") showStatus(`${job.step}…`, job.progress);
       else if (job.status === "error") throw new Error(job.error);
       else {
-        showStatus("Done", 1);
+        showStatus("Done. Save or download it to keep it in the gallery.", 1);
         $("refresh").checked = false;
-        await loadGallery(job.file);
+        showResult(job.wallpaper);
+        $("latest").scrollIntoView({ behavior: "smooth", block: "nearest" });
         break;
       }
     }
@@ -326,17 +507,54 @@ function describe(w) {
   return parts.join(" · ");
 }
 
-function showLatest(w) {
+let current = null; // the wallpaper shown under Result
+
+function showResult(w) {
+  current = w;
+  if (!w) {
+    $("latest").hidden = true;
+    return;
+  }
   $("latest").hidden = false;
+  $("latestTitle").textContent = w.saved ? "Latest" : "Result";
+  $("latestState").textContent = w.saved ? "" : "Not saved yet: save or download it to keep it, otherwise it is gone after an hour.";
+  $("saveBtn").hidden = !!w.saved;
   $("latestImg").src = `/wallpapers/${w.file}`;
   $("latestLink").href = `/wallpapers/${w.file}`;
   $("latestDownload").href = `/wallpapers/${w.file}?download=true`;
   $("latestGray").href = `/wallpapers/${w.file}?download=true&gray=true`;
+  $("latestGray").hidden = !!w.gray;
   const extra = w.albums ? ` · ${w.albums} albums · seed ${w.seed}` : "";
   $("latestMeta").textContent = describe(w) + extra;
 }
 
-async function loadGallery(highlight) {
+async function saveCurrent() {
+  if (!current || current.saved) return;
+  try {
+    showResult(await api(`/api/wallpapers/${current.file}/save`, { method: "POST" }));
+    await loadGallery();
+  } catch (err) {
+    $("latestState").textContent = `${err.message}. Unsaved wallpapers are removed after an hour; generate it again with seed ${current.seed}.`;
+  }
+}
+
+$("saveBtn").addEventListener("click", saveCurrent);
+// Downloading keeps it too. Save first, then let the link do the download.
+for (const id of ["latestDownload", "latestGray"]) {
+  $(id).addEventListener("click", async (e) => {
+    if (!current || current.saved) return;
+    e.preventDefault();
+    const href = e.currentTarget.href;
+    await saveCurrent();
+    if (!current.saved) return;
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "";
+    a.click();
+  });
+}
+
+async function loadGallery() {
   const items = await api("/api/wallpapers");
   const tpl = $("cardTpl");
   $("emptyGallery").hidden = items.length > 0;
@@ -353,16 +571,16 @@ async function loadGallery(highlight) {
       save();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
+    card.querySelector(".dlgray").hidden = !!w.gray;
     card.querySelector(".del").addEventListener("click", async () => {
       if (!confirm("Delete this wallpaper?")) return;
       await api(`/api/wallpapers/${w.file}`, { method: "DELETE" });
+      if (current?.file === w.file) current = null;
       loadGallery();
     });
     return card;
   }));
-  const latest = items.find((w) => w.file === highlight) ?? items[0];
-  if (latest) showLatest(latest);
-  else $("latest").hidden = true;
+  if (!current || current.saved) showResult(items.find((w) => w.file === current?.file) ?? items[0] ?? null);
 }
 
 // ---- start -----------------------------------------------------------------
@@ -384,4 +602,5 @@ async function loadGallery(highlight) {
   const { user: _ignored, ...rest } = stored;
   setValues({ ...cfg.defaults, ...rest });
   loadGallery();
+  loadSamples();
 })();
