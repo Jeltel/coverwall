@@ -143,9 +143,12 @@ def render(
         key = (t.album, edge)
         if key not in scaled:
             if t.album not in sources:
-                with Image.open(covers[t.album]) as im:
-                    side = min(im.size)  # crop non-square covers to the centre
-                    sources[t.album] = ImageOps.fit(im.convert("RGB"), (side, side), Image.LANCZOS)
+                try:
+                    with Image.open(covers[t.album]) as im:
+                        side = min(im.size)  # crop non-square covers to the centre
+                        sources[t.album] = ImageOps.fit(im.convert("RGB"), (side, side), Image.LANCZOS)
+                except (OSError, ValueError):  # unreadable image: a dark tile instead
+                    sources[t.album] = Image.new("RGB", (8, 8), (40, 40, 40))
             scaled[key] = sources[t.album].resize((edge, edge), Image.LANCZOS)
         canvas.paste(scaled[key], (off_x + t.x * tile_px + gap, off_y + t.y * tile_px + gap))
         if progress and n % 50 == 0:

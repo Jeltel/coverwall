@@ -188,3 +188,44 @@ def test_cache_errors(tmp_path):
         cache.albums("spotify", "x", "7day", 10)
     with pytest.raises(SourceError, match="enter a"):
         cache.albums("listenbrainz", "  ", "7day", 10)
+
+
+# ---- local folders ---------------------------------------------------------
+
+def make_folder(root, name, files):
+    d = root / name
+    d.mkdir(parents=True)
+    for f in files:
+        (d / f).write_bytes(b"img")
+    return d
+
+
+def test_local_collections_and_pick(tmp_path):
+    from app.sources import local
+    root = tmp_path / "local"
+    make_folder(root, "lastfm", ["Tool - Lateralus.jpg", "Bonobo - Migration.PNG", "notes.txt"])
+    make_folder(root, "empty", ["readme.md"])
+    make_folder(root, ".hidden", ["x.jpg"])
+
+    assert local.collections(root) == [{"name": "lastfm", "count": 2}]
+    assert local.collections(tmp_path / "missing") == []
+    assert local.split_name(root / "lastfm" / "Tool - Lateralus.jpg") == ("Tool", "Lateralus")
+    assert local.split_name(root / "x" / "Just a name.jpg") == ("", "Just a name")
+    assert len(local.pick(root, "lastfm", 1)) == 1
+    assert len(local.pick(root, "lastfm", 100)) == 2
+    for bad in ("", "..", "../local/lastfm/..", "nope", "lastfm/../.."):
+        with pytest.raises(SourceError):
+            local.pick(root, bad, 10)
+    with pytest.raises(SourceError, match="no images"):
+        local.pick(root, "empty", 10)
+
+
+def test_cache_serves_local_folder(tmp_path, net):
+    _, calls = net
+    root = tmp_path / "local"
+    make_folder(root, "lastfm", ["A - B.jpg", "C - D.jpg"])
+    cache = sources.CoverCache(tmp_path, local_dir=root)
+    albums = cache.albums("local", "lastfm", "12month", 50)
+    assert sorted(a.album for a in albums) == ["B", "D"]
+    assert all((cache.covers / a.file).exists() for a in albums)  # absolute paths
+    assert calls == []  # nothing fetched from the internet

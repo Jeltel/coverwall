@@ -40,7 +40,7 @@ def test_config(client):
     assert cfg["defaults"]["users"]["lastfm"] == "jeltel"
     assert cfg["defaults"]["source"] == "listenbrainz"
     by_key = {s["key"]: s for s in cfg["sources"]}
-    assert set(by_key) == {"lastfm", "listenbrainz", "deezer"}
+    assert set(by_key) == {"lastfm", "listenbrainz", "deezer", "local"}
     assert by_key["lastfm"]["available"] is True and by_key["deezer"]["has_periods"] is False
     assert {"width": 3840, "height": 2160} in [{k: p[k] for k in ("width", "height")} for p in cfg["presets"]]
 
@@ -90,3 +90,23 @@ def test_lastfm_error_reaches_job(client, monkeypatch):
     job_id = client.post("/api/generate", json={"user": "nobody", "width": 640, "height": 360}).json()["id"]
     job = wait(client, job_id)
     assert job["status"] == "error" and "User not found" in job["error"]
+
+
+def test_local_folder_uses_random_sizes(tmp_path, client, monkeypatch):
+    from app import main, sources
+    monkeypatch.undo()  # back to the real CoverCache.albums
+    folder = tmp_path / "local" / "old"
+    folder.mkdir(parents=True)
+    for i, colour in enumerate(["red", "green", "blue"]):
+        Image.new("RGB", (100, 100), colour).save(folder / f"Artist {i} - Album {i}.jpg")
+    (folder / "Broken - File.jpg").write_bytes(b"not an image")
+
+    cfg = client.get("/api/config").json()
+    assert cfg["folders"] == [{"name": "old", "count": 4}]
+    assert {s["key"]: s for s in cfg["sources"]}["local"]["has_playcounts"] is False
+
+    body = {"source": "local", "user": "old", "width": 640, "height": 360, "tile": 40, "weighting": True}
+    job = wait(client, client.post("/api/generate", json=body).json()["id"])
+    assert job["status"] == "done", job
+    meta = client.get("/api/wallpapers").json()[0]
+    assert meta["weighting"] is False and meta["albums"] == 4

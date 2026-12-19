@@ -13,7 +13,7 @@ from typing import Callable
 
 import requests
 
-from . import deezer, lastfm, listenbrainz
+from . import deezer, lastfm, listenbrainz, local
 from .base import PERIODS, USER_AGENT, TIMEOUT, Entry, SourceError
 
 __all__ = ["SOURCES", "PERIODS", "Album", "CoverCache", "SourceError"]
@@ -28,6 +28,7 @@ class Source:
     needs_key: bool
     user_label: str
     user_hint: str
+    has_playcounts: bool = True  # False: tile sizes are random
 
 
 SOURCES = {
@@ -40,6 +41,9 @@ SOURCES = {
         Source("deezer", "Deezer", deezer, False, False, "Deezer profile",
                "Profile number or link, e.g. deezer.com/profile/12345678. No periods: "
                "Deezer gives one overall top list."),
+        Source("local", "Folder", local, False, False, "Folder",
+               "Cover images in a subfolder of data/local/ (e.g. an old cover cache). "
+               "Tile sizes are random.", has_playcounts=False),
     )
 }
 
@@ -50,7 +54,7 @@ class Album:
     album: str
     playcount: int
     image_url: str
-    file: str  # file name in the covers folder
+    file: str  # file name in the covers folder, or an absolute path for local folders
 
 
 def cover_filename(url: str) -> str:
@@ -60,8 +64,10 @@ def cover_filename(url: str) -> str:
 class CoverCache:
     """Album lists in data/cache/*.json, cover images in data/covers/ (shared by all sources)."""
 
-    def __init__(self, data_dir: Path, api_keys: dict[str, str] | None = None, max_age: float = 6 * 3600):
+    def __init__(self, data_dir: Path, api_keys: dict[str, str] | None = None, max_age: float = 6 * 3600,
+                 local_dir: Path | None = None):
         self.api_keys = api_keys or {}
+        self.local = local_dir or data_dir / "local"
         self.max_age = max_age
         self.lists = data_dir / "cache"
         self.covers = data_dir / "covers"
@@ -89,6 +95,9 @@ class CoverCache:
         user = user.strip()
         if not user:
             raise SourceError(f"enter a {src.user_label}")
+        if source == "local":
+            files = local.pick(self.local, user, limit)
+            return [Album(*local.split_name(f), 0, "", str(f)) for f in files]
         if not src.has_periods:
             period = "overall"
         report = progress or (lambda *_: None)

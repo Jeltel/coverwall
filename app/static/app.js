@@ -8,6 +8,7 @@ let presets = [];
 let sources = [];
 let source = "listenbrainz";
 let users = {}; // last used user name per source
+let folders = []; // collections in data/local/
 
 const periodLabel = (p) => form.period.querySelector(`option[value="${p}"]`)?.textContent ?? p;
 
@@ -62,7 +63,18 @@ function selectSource(key) {
   $("sourceHint").textContent = src.hint;
   $("keyWarning").hidden = src.available;
   form.period.disabled = !src.has_periods;
-  form.user.value = users[source] ?? "";
+  form.weighting.disabled = !src.has_playcounts;
+  const options = src.key === "local" ? folders : [];
+  $("userOptions").replaceChildren(...options.map((f) => {
+    const o = document.createElement("option");
+    o.value = f.name;
+    o.label = `${f.count} images`;
+    return o;
+  }));
+  form.user.value = users[source] || (src.key === "local" && folders[0]?.name) || "";
+  if (src.key === "local" && !folders.length) {
+    $("sourceHint").textContent += " No folders with images found yet.";
+  }
 }
 
 function renderSources() {
@@ -235,6 +247,7 @@ async function loadGallery(highlight) {
   const cfg = await api("/api/config");
   presets = cfg.presets;
   sources = cfg.sources;
+  folders = cfg.folders ?? [];
   renderPresets();
   renderSources();
   let stored = {};

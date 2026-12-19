@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import collage
-from .sources import PERIODS, SOURCES, CoverCache, SourceError
+from .sources import PERIODS, SOURCES, CoverCache, SourceError, local
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 API_KEYS = {
@@ -29,6 +29,7 @@ DEFAULT_USERS = {key: os.environ.get(f"{key.upper()}_USER", "").strip() for key 
 DEFAULT_SOURCE = os.environ.get("DEFAULT_SOURCE", "listenbrainz").strip()
 if DEFAULT_SOURCE not in SOURCES:
     DEFAULT_SOURCE = "listenbrainz"
+LOCAL_DIR = Path(os.environ.get("LOCAL_DIR", DATA_DIR / "local"))
 STATIC = Path(__file__).parent / "static"
 WALLPAPERS = DATA_DIR / "wallpapers"
 THUMBS = WALLPAPERS / "thumbs"
@@ -51,7 +52,7 @@ DEFAULTS = {
 app = FastAPI(title="Coverwall", docs_url=None, redoc_url=None)
 WALLPAPERS.mkdir(parents=True, exist_ok=True)
 THUMBS.mkdir(parents=True, exist_ok=True)
-cache = CoverCache(DATA_DIR, API_KEYS)
+cache = CoverCache(DATA_DIR, API_KEYS, local_dir=LOCAL_DIR)
 worker = ThreadPoolExecutor(max_workers=1)  # one render at a time keeps memory use flat
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
@@ -98,7 +99,8 @@ def _run(job_id: str, req: GenerateRequest) -> None:
         _update(job_id, step="Laying out tiles", progress=0.5)
         seed = req.seed if req.seed is not None else random.randrange(2**31)
         cols, rows = collage.grid_size(req.width, req.height, req.tile)
-        tiles = collage.layout(cols, rows, [a.playcount for a in albums], weighting=req.weighting,
+        weighting = req.weighting and SOURCES[req.source].has_playcounts
+        tiles = collage.layout(cols, rows, [a.playcount for a in albums], weighting=weighting,
                                max_size=req.max_size, rng=random.Random(seed))
 
         covers = [cache.covers / a.file for a in albums]
@@ -113,7 +115,7 @@ def _run(job_id: str, req: GenerateRequest) -> None:
         image.thumbnail((480, 480))
         image.save(THUMBS / name, "JPEG", quality=85)
         meta = req.model_dump(exclude={"refresh"}) | {
-            "seed": seed, "albums": len(albums), "tiles": len(tiles), "created": time.time(),
+            "weighting": weighting, "seed": seed, "albums": len(albums), "tiles": len(tiles), "created": time.time(),
         }
         (WALLPAPERS / f"{name}.json").write_text(json.dumps(meta, indent=1), "utf-8")
         _update(job_id, status="done", step="Done", progress=1.0, file=name)
@@ -128,10 +130,12 @@ def config():
     sources = [
         {"key": s.key, "name": s.name, "has_periods": s.has_periods, "user_label": s.user_label,
          "hint": s.user_hint,
-         "available": not s.needs_key or bool(API_KEYS.get(s.key))}
+         "available": not s.needs_key or bool(API_KEYS.get(s.key)),
+         "has_playcounts": s.has_playcounts}
         for s in SOURCES.values()
     ]
-    return {"presets": PRESETS, "periods": PERIODS, "sources": sources, "defaults": DEFAULTS}
+    return {"presets": PRESETS, "periods": PERIODS, "sources": sources, "defaults": DEFAULTS,
+            "folders": local.collections(LOCAL_DIR)}
 
 
 @app.post("/api/generate")

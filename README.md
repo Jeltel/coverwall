@@ -11,10 +11,13 @@ It runs as a small web app. Pick a source and a screen size, press **Generate**,
 | **ListenBrainz** | Your top albums (release groups) | 7 days to all time | A free [ListenBrainz](https://listenbrainz.org) account |
 | **Deezer** | Your profile's top albums | One overall list | A public Deezer profile |
 | **Last.fm** | Your top albums | 7 days to all time | An API key from an account with **Last.fm Pro** |
+| **Folder** | Cover images you already have | – | A folder in `data/local/` |
 
 **Last.fm:** since 1 December 2026 Last.fm only answers read calls when the account that owns the API key has Pro. Without it the app shows a clear message instead of a wallpaper.
 
 **No Pro?** If you scrobble with [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) (or Web Scrobbler, MusicBee, and so on), turn on ListenBrainz next to Last.fm. From then on every play goes to both. ListenBrainz calculates its statistics about once a day, so a new account needs a day before the first wallpaper.
+
+**Folder:** every subfolder of `data/local/` with images (`.jpg`, `.png`, `.webp`) is a collection you can pick in the page, for example an old cover cache. There are no play counts, so tile sizes are random. Name files `Artist - Album.jpg` if you like; the name is only stored, not shown.
 
 Covers come from Last.fm, the [Cover Art Archive](https://coverartarchive.org) (ListenBrainz) or Deezer. When ListenBrainz has no artwork for an album, the app looks it up on Deezer.
 
@@ -41,6 +44,7 @@ Open <http://localhost:8080>.
 | `LISTENBRAINZ_TOKEN` | Optional: your user token from [listenbrainz.org/settings](https://listenbrainz.org/settings/) |
 | `DEEZER_USER` | The number in your profile link, as in `deezer.com/profile/12345678` |
 | `LASTFM_USER` | Your Last.fm user name |
+| `LOCAL_DIR` | Optional: where the folder collections live (default `data/local` in the data volume) |
 | `LASTFM_API_KEY` | A key from [last.fm/api/account/create](https://www.last.fm/api/account/create) (owner needs Pro) |
 
 The user names only fill in the form; you can type any other name in the page.
