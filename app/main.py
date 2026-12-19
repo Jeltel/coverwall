@@ -9,16 +9,17 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import collage
-from .sources import PERIODS, SOURCES, CoverCache, SourceError, local
+from .sources import PERIODS, SOURCES, CoverCache, SourceError, history, local
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 API_KEYS = {
@@ -30,6 +31,10 @@ DEFAULT_SOURCE = os.environ.get("DEFAULT_SOURCE", "listenbrainz").strip()
 if DEFAULT_SOURCE not in SOURCES:
     DEFAULT_SOURCE = "listenbrainz"
 LOCAL_DIR = Path(os.environ.get("LOCAL_DIR", DATA_DIR / "local"))
+HISTORY_DIR = Path(os.environ.get("HISTORY_DIR", DATA_DIR / "history"))
+MAX_UPLOAD = 1024 * 1024 * 1024  # 1 GB
+UPLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9 ._()-]{1,120}\.(json|csv)$", re.IGNORECASE)
+COLLECTION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 STATIC = Path(__file__).parent / "static"
 WALLPAPERS = DATA_DIR / "wallpapers"
 THUMBS = WALLPAPERS / "thumbs"
@@ -52,7 +57,8 @@ DEFAULTS = {
 app = FastAPI(title="Coverwall", docs_url=None, redoc_url=None)
 WALLPAPERS.mkdir(parents=True, exist_ok=True)
 THUMBS.mkdir(parents=True, exist_ok=True)
-cache = CoverCache(DATA_DIR, API_KEYS, local_dir=LOCAL_DIR)
+cache = CoverCache(DATA_DIR, API_KEYS, local_dir=LOCAL_DIR, history_dir=HISTORY_DIR)
+HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 worker = ThreadPoolExecutor(max_workers=1)  # one render at a time keeps memory use flat
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
@@ -72,6 +78,8 @@ class GenerateRequest(BaseModel):
     max_size: int = Field(3, ge=1, le=3)
     seed: int | None = Field(None, ge=0, le=2**31 - 1)
     refresh: bool = False
+    date_from: date | None = None  # history files only; overrides the period
+    date_to: date | None = None
 
 
 def _update(job_id: str, **fields) -> None:
@@ -94,7 +102,8 @@ def _run(job_id: str, req: GenerateRequest) -> None:
             _update(job_id, step=step, progress=round(0.5 * frac, 3))
 
         albums = cache.albums(req.source, req.user, req.period, req.limit,
-                              refresh=req.refresh, progress=fetch_progress)
+                              refresh=req.refresh, progress=fetch_progress,
+                              date_from=req.date_from, date_to=req.date_to)
 
         _update(job_id, step="Laying out tiles", progress=0.5)
         seed = req.seed if req.seed is not None else random.randrange(2**31)
@@ -114,7 +123,7 @@ def _run(job_id: str, req: GenerateRequest) -> None:
         image.save(WALLPAPERS / name, "JPEG", quality=95, optimize=True)
         image.thumbnail((480, 480))
         image.save(THUMBS / name, "JPEG", quality=85)
-        meta = req.model_dump(exclude={"refresh"}) | {
+        meta = req.model_dump(mode="json", exclude={"refresh"}) | {
             "weighting": weighting, "seed": seed, "albums": len(albums), "tiles": len(tiles), "created": time.time(),
         }
         (WALLPAPERS / f"{name}.json").write_text(json.dumps(meta, indent=1), "utf-8")
@@ -135,7 +144,7 @@ def config():
         for s in SOURCES.values()
     ]
     return {"presets": PRESETS, "periods": PERIODS, "sources": sources, "defaults": DEFAULTS,
-            "folders": local.collections(LOCAL_DIR)}
+            "folders": local.collections(LOCAL_DIR), "histories": history.collections(HISTORY_DIR)}
 
 
 @app.post("/api/generate")
@@ -205,6 +214,42 @@ def delete_wallpaper(name: str):
     (THUMBS / name).unlink(missing_ok=True)
     (WALLPAPERS / f"{name}.json").unlink(missing_ok=True)
     return {"ok": True}
+
+
+@app.put("/api/history/{collection}/{filename}")
+async def upload_history(collection: str, filename: str, request: Request):
+    """Add an export file to a history collection (the body is the file itself)."""
+    if not COLLECTION_RE.match(collection):
+        raise HTTPException(422, "collection names may use letters, digits, - and _")
+    if not UPLOAD_NAME_RE.match(filename):
+        raise HTTPException(422, "upload a .json or .csv file")
+    folder = HISTORY_DIR / collection
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / filename
+    tmp = folder / f".{filename}.part"
+    size = 0
+    try:
+        with tmp.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, "file is larger than 1 GB")
+                f.write(chunk)
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+    try:  # read it now, so a wrong file is refused right away and the index is ready
+        idx = await run_in_threadpool(history.load_index, folder)
+    except (SourceError, ValueError, KeyError) as e:
+        target.unlink(missing_ok=True)
+        if not history.files(folder):
+            for leftover in folder.iterdir():
+                leftover.unlink()
+            folder.rmdir()
+        msg = str(e) if isinstance(e, SourceError) else "this file could not be read"
+        raise HTTPException(422, msg)
+    return {"collection": collection, "file": filename, "plays": idx.count}
 
 
 @app.get("/")

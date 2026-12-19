@@ -112,8 +112,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #sourceHint { margin-bottom: 12px; }
 
 .seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px; margin-bottom: 8px; }
+.seg { flex-wrap: wrap; gap: 2px; }
 .seg button {
-  flex: 1; background: none; border: 0; color: var(--muted); border-radius: 6px;
+  flex: 1 0 30%; background: none; border: 0; color: var(--muted); border-radius: 6px;
   padding: 6px 4px; font: inherit; font-size: 13px; cursor: pointer;
 }
 .seg button[aria-checked=true] { background: var(--line); color: var(--text); }
@@ -173,3 +174,15 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
 .card .actions > *:hover { border-color: var(--muted); }
 .card .del:hover { border-color: #ff8a80; color: #ff8a80; }
 code { background: #00000055; padding: 1px 4px; border-radius: 4px; }
+
+.upload { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+button.secondary {
+  background: none; border: 1px solid var(--line); color: var(--text);
+  border-radius: 7px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+button.secondary:hover { border-color: var(--muted); }
+button.secondary:disabled { opacity: .5; cursor: wait; }
+input[type=date] {
+  width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text);
+  border-radius: 7px; padding: 7px 10px; font: inherit;
+}

@@ -30,8 +30,20 @@ def best_image(images: list[dict]) -> str | None:
 
 
 def full_size(url: str) -> str:
-    """Last.fm image URLs carry a size segment like /300x300/; drop it for the original."""
-    return re.sub(r"/i/u/\d+x\d+/", "/i/u/", url)
+    """Ask the image server for 770 px instead of the size in the URL (like /300x300/).
+
+    Without a size segment Last.fm serves the original upload, which can be 4000 px and 9 MB.
+    """
+    return re.sub(r"/i/u/(?:[^/]+/)?([^/]+)$", r"/i/u/770x0/\1", url)
+
+
+def alternatives(url: str) -> list[str]:
+    """Other sizes to try when the 770 px version of a cover is missing."""
+    m = re.search(r"/i/u/770x0/([^/]+)$", url)
+    if not m or "lastfm" not in url:
+        return []
+    base = url[: m.start()]
+    return [f"{base}/i/u/{m.group(1)}", f"{base}/i/u/300x300/{m.group(1)}"]
 
 
 def _call(session: requests.Session, api_key: str, **params) -> dict:

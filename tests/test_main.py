@@ -1,4 +1,5 @@
 import importlib
+import json
 import time
 
 import pytest
@@ -14,7 +15,7 @@ def client(tmp_path, monkeypatch):
     from app import main, sources
     main = importlib.reload(main)
 
-    def fake_albums(self, source, user, period, limit, refresh=False, progress=None):
+    def fake_albums(self, source, user, period, limit, refresh=False, progress=None, **_):
         out = []
         for i, colour in enumerate(["red", "green", "blue", "white"]):
             a = sources.Album(f"A{i}", f"B{i}", 10 * (i + 1), f"u{i}", f"c{i}.jpg")
@@ -40,7 +41,7 @@ def test_config(client):
     assert cfg["defaults"]["users"]["lastfm"] == "jeltel"
     assert cfg["defaults"]["source"] == "listenbrainz"
     by_key = {s["key"]: s for s in cfg["sources"]}
-    assert set(by_key) == {"lastfm", "listenbrainz", "deezer", "local"}
+    assert set(by_key) == {"lastfm", "listenbrainz", "deezer", "local", "history"}
     assert by_key["lastfm"]["available"] is True and by_key["deezer"]["has_periods"] is False
     assert {"width": 3840, "height": 2160} in [{k: p[k] for k in ("width", "height")} for p in cfg["presets"]]
 
@@ -110,3 +111,50 @@ def test_local_folder_uses_random_sizes(tmp_path, client, monkeypatch):
     assert job["status"] == "done", job
     meta = client.get("/api/wallpapers").json()[0]
     assert meta["weighting"] is False and meta["albums"] == 4
+
+
+def test_history_upload_and_generate(tmp_path, client, monkeypatch):
+    import requests
+    from app import sources
+    monkeypatch.undo()  # back to the real CoverCache.albums
+
+    def fake_get(self, url, **kwargs):
+        from io import BytesIO
+
+        class R:
+            status_code = 200
+            headers = {"Content-Type": "image/jpeg"}
+
+            def raise_for_status(self):
+                pass
+
+        buf = BytesIO()
+        Image.new("RGB", (60, 60), "purple").save(buf, "JPEG")
+        r = R()
+        r.content = buf.getvalue()
+        return r
+
+    monkeypatch.setattr(requests.Session, "get", fake_get)
+    now = int(time.time())
+    export = [{"track": [
+        {"artist": {"#text": f"Artist {i}"}, "album": {"#text": f"Album {i}"}, "name": "t",
+         "image": [{"size": "extralarge", "#text": f"https://lastfm-img.freetls.fastly.net/i/u/300x300/{i}.jpg"}],
+         "date": {"uts": str(now - i * 60)}} for i in range(6)], "@attr": {"page": "1"}}]
+
+    r = client.put("/api/history/lastfm/recenttracks-me-1.json", content=json.dumps(export))
+    assert r.status_code == 200 and r.json()["plays"] == 6
+    cfg = client.get("/api/config").json()
+    assert cfg["histories"][0]["name"] == "lastfm" and cfg["histories"][0]["plays"] == 6
+
+    bad = client.put("/api/history/other/notes.json", content=json.dumps([{"foo": 1}]))
+    assert bad.status_code == 422 and "unknown JSON" in bad.json()["detail"]
+    assert [h["name"] for h in client.get("/api/config").json()["histories"]] == ["lastfm"]
+    assert client.put("/api/history/..%2Fx/a.json", content="[]").status_code in (404, 422)
+    assert client.put("/api/history/ok/evil.exe", content="x").status_code == 422
+
+    body = {"source": "history", "user": "lastfm", "period": "7day", "width": 640, "height": 360,
+            "tile": 40, "date_from": "2000-01-01"}
+    job = wait(client, client.post("/api/generate", json=body).json()["id"])
+    assert job["status"] == "done", job
+    meta = client.get("/api/wallpapers").json()[0]
+    assert meta["albums"] == 6 and meta["weighting"] is True and meta["date_from"] == "2000-01-01"

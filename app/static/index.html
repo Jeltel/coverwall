@@ -45,6 +45,24 @@
         <input id="limit" name="limit" type="number" min="5" max="1000" step="5">
       </label>
     </div>
+    <div id="historyBox" hidden>
+      <div class="row">
+        <label class="field">
+          <span>From <small>(optional)</small></span>
+          <input id="date_from" name="date_from" type="date">
+        </label>
+        <label class="field">
+          <span>To <small>(optional)</small></span>
+          <input id="date_to" name="date_to" type="date">
+        </label>
+      </div>
+      <p id="historyInfo" class="hint"></p>
+      <div class="upload">
+        <input id="historyFile" type="file" accept=".json,.csv" hidden>
+        <button id="uploadBtn" type="button" class="secondary">Add export file…</button>
+        <span id="uploadStatus" class="hint"></span>
+      </div>
+    </div>
   </fieldset>
 
   <fieldset>

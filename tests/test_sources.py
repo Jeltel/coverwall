@@ -52,7 +52,8 @@ def lfm_album(i, plays, img="https://lastfm.freetls.fastly.net/i/u/300x300/abc{}
 def test_lastfm_helpers():
     assert lastfm.best_image([{"size": "mega", "#text": f"https://a/{lastfm.PLACEHOLDER}.png"}]) is None
     assert lastfm.best_image([{"size": "large", "#text": "L"}, {"size": "mega", "#text": "M"}]) == "M"
-    assert lastfm.full_size("https://l/i/u/300x300/abc.jpg") == "https://l/i/u/abc.jpg"
+    assert lastfm.full_size("https://l/i/u/300x300/abc.jpg") == "https://l/i/u/770x0/abc.jpg"
+    assert lastfm.full_size("https://l/i/u/abc.png") == "https://l/i/u/770x0/abc.png"
 
 
 def test_lastfm_fetch_and_errors(net):
@@ -70,7 +71,7 @@ def test_lastfm_fetch_and_errors(net):
     with requests.Session() as s:
         got = lastfm.fetch(s, "jeltel", "12month", 50, api_key="key")
         assert [e.playcount for e in got] == [100, 99, 98]
-        assert got[0].image_url == "https://lastfm.freetls.fastly.net/i/u/abc0.jpg"
+        assert got[0].image_url == "https://lastfm.freetls.fastly.net/i/u/770x0/abc0.jpg"
         with pytest.raises(SourceError, match="Last.fm Pro"):
             lastfm.fetch(s, "jeltel", "12month", 50, api_key="nopro")
         with pytest.raises(SourceError, match="User not found"):
@@ -229,3 +230,34 @@ def test_cache_serves_local_folder(tmp_path, net):
     assert sorted(a.album for a in albums) == ["B", "D"]
     assert all((cache.covers / a.file).exists() for a in albums)  # absolute paths
     assert calls == []  # nothing fetched from the internet
+
+
+def test_shrink_large_covers():
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 3000), "red").save(buf, "PNG")
+    small = sources.shrink(buf.getvalue())
+    assert Image.open(io.BytesIO(small)).size == (1200, 1200)
+    buf = io.BytesIO()
+    Image.new("RGB", (500, 500), "red").save(buf, "JPEG")
+    assert sources.shrink(buf.getvalue()) == buf.getvalue()
+    assert sources.shrink(b"not an image") == b"not an image"
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 400), "blue").save(buf, "PNG")
+    assert Image.open(io.BytesIO(sources.shrink(buf.getvalue()))).format == "JPEG"
+
+
+def test_lastfm_cover_fallback(tmp_path, net):
+    routes, calls = net
+    url = "https://lastfm-img.freetls.fastly.net/i/u/770x0/abc.png"
+    assert lastfm.alternatives(url) == ["https://lastfm-img.freetls.fastly.net/i/u/abc.png",
+                                        "https://lastfm-img.freetls.fastly.net/i/u/300x300/abc.png"]
+    assert lastfm.alternatives("https://dz/x.jpg") == []
+    routes[url] = lambda u, p: FakeResponse(404, content=b"")
+    routes["https://lastfm-img.freetls.fastly.net/i/u/abc.png"] = lambda u, p: FakeResponse(404, content=b"")
+    cache = sources.CoverCache(tmp_path)
+    album = sources.Album("A", "B", 1, url, sources.cover_filename(url))
+    cache._download(requests.Session(), [album], lambda *_: None)
+    assert (cache.covers / album.file).exists()
+    assert calls[-1].endswith("/300x300/abc.png")

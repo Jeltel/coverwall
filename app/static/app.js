@@ -3,12 +3,13 @@
 const $ = (id) => document.getElementById(id);
 const form = $("form");
 const STORE = "coverwall-settings";
-const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "seed"];
+const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "seed", "date_from", "date_to"];
 let presets = [];
 let sources = [];
 let source = "listenbrainz";
 let users = {}; // last used user name per source
 let folders = []; // collections in data/local/
+let histories = []; // collections in data/history/
 
 const periodLabel = (p) => form.period.querySelector(`option[value="${p}"]`)?.textContent ?? p;
 
@@ -45,6 +46,7 @@ function getValues() {
     else if (el.type === "number" || el.type === "range" || k === "max_size") v[k] = el.value === "" ? null : Number(el.value);
     else v[k] = el.value.trim();
   }
+  for (const k of ["date_from", "date_to"]) if (!v[k] || source !== "history") v[k] = null;
   return v;
 }
 
@@ -64,18 +66,66 @@ function selectSource(key) {
   $("keyWarning").hidden = src.available;
   form.period.disabled = !src.has_periods;
   form.weighting.disabled = !src.has_playcounts;
-  const options = src.key === "local" ? folders : [];
+  const options = { local: folders, history: histories }[src.key] ?? [];
   $("userOptions").replaceChildren(...options.map((f) => {
     const o = document.createElement("option");
     o.value = f.name;
-    o.label = `${f.count} images`;
+    o.label = f.count != null ? `${f.count} images` : f.plays != null ? `${f.plays.toLocaleString()} plays` : "";
     return o;
   }));
-  form.user.value = users[source] || (src.key === "local" && folders[0]?.name) || "";
+  form.user.value = users[source] || options[0]?.name || "";
   if (src.key === "local" && !folders.length) {
     $("sourceHint").textContent += " No folders with images found yet.";
   }
+  $("historyBox").hidden = src.key !== "history";
+  showHistoryInfo();
 }
+
+const fmtDate = (uts) => new Date(uts * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+function showHistoryInfo() {
+  const h = histories.find((x) => x.name === form.user.value.trim());
+  let text;
+  if (!histories.length) text = "No history yet: add an export file below.";
+  else if (!h) text = `A new collection called “${form.user.value.trim()}” is made when you add a file.`;
+  else if (h.plays != null) text = `${h.plays.toLocaleString()} plays from ${fmtDate(h.first)} to ${fmtDate(h.last)} · ${h.files.length} file(s)`;
+  else text = `${h.files.length} file(s), read on first use`;
+  if (form.date_from.value || form.date_to.value) text += " · the dates replace the period";
+  $("historyInfo").textContent = text;
+}
+
+async function uploadHistory(file) {
+  const name = (form.user.value.trim() || "history").replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 40);
+  form.user.value = name;
+  const btn = $("uploadBtn");
+  btn.disabled = true;
+  $("uploadStatus").textContent = `Uploading and reading ${file.name}… (large files take a while)`;
+  try {
+    const res = await api(`/api/history/${encodeURIComponent(name)}/${encodeURIComponent(file.name)}`, {
+      method: "PUT", body: file,
+    });
+    $("uploadStatus").textContent = `Added: ${res.plays.toLocaleString()} plays in “${name}”`;
+    histories = (await api("/api/config")).histories ?? [];
+    selectSource("history");
+    form.user.value = name;
+    showHistoryInfo();
+    save();
+  } catch (err) {
+    $("uploadStatus").textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    $("historyFile").value = "";
+  }
+}
+
+$("uploadBtn").addEventListener("click", () => $("historyFile").click());
+$("historyFile").addEventListener("change", () => {
+  const file = $("historyFile").files[0];
+  if (file) uploadHistory(file);
+});
+form.user.addEventListener("input", () => { if (source === "history") showHistoryInfo(); });
+form.date_from.addEventListener("input", showHistoryInfo);
+form.date_to.addEventListener("input", showHistoryInfo);
 
 function renderSources() {
   $("sources").replaceChildren(...sources.map((s) => {
@@ -199,7 +249,8 @@ function describe(w) {
   const src = sources.find((s) => s.key === (w.source ?? "lastfm"));
   if (w.width) parts.push(`${w.width}×${w.height}`);
   if (src) parts.push(src.name);
-  if (w.period && src?.has_periods !== false) parts.push(periodLabel(w.period).toLowerCase());
+  if (w.date_from || w.date_to) parts.push(`${w.date_from ?? "…"} – ${w.date_to ?? "…"}`);
+  else if (w.period && src?.has_periods !== false) parts.push(periodLabel(w.period).toLowerCase());
   if (w.user) parts.push(w.user);
   return parts.join(" · ");
 }
@@ -248,6 +299,7 @@ async function loadGallery(highlight) {
   presets = cfg.presets;
   sources = cfg.sources;
   folders = cfg.folders ?? [];
+  histories = cfg.histories ?? [];
   renderPresets();
   renderSources();
   let stored = {};

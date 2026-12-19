@@ -77,3 +77,24 @@ def find_cover(session: requests.Session, artist: str, album: str) -> str | None
         return None
     hits = data.get("data", [])
     return (hits[0].get("cover_xl") or hits[0].get("cover_big")) if hits else None
+
+
+TRACK_SEARCH_URL = "https://api.deezer.com/search/track"
+
+
+def find_track_album(session: requests.Session, artist: str, track: str) -> list | None:
+    """[album artist, album title, cover url] for a track, or None when Deezer does not know it."""
+    if not artist or not track:
+        return None
+    try:
+        data = _get(session, TRACK_SEARCH_URL, {"q": f'artist:"{artist}" track:"{track}"', "limit": 1})
+    except SourceError:
+        return None
+    hits = data.get("data", [])
+    if not hits:
+        return None
+    album = hits[0].get("album") or {}
+    if not album.get("title"):
+        return None
+    return [(hits[0].get("artist") or {}).get("name") or artist, album["title"],
+            album.get("cover_xl") or album.get("cover_big")]
