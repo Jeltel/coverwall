@@ -2,6 +2,8 @@
 
 Turn the albums you listen to most into a desktop (or phone) wallpaper: a mosaic of album covers in tiles of 1×1, 2×2 and 3×3, where the albums you play more get bigger tiles.
 
+![Coverwall: settings on the left, the latest wallpaper and the gallery on the right](docs/screenshot.png)
+
 It runs as a small web app. Pick a source and a screen size, press **Generate**, and download the result. Earlier wallpapers stay in the gallery.
 
 ## Sources
@@ -81,12 +83,15 @@ Then point the proxy at `coverwall:8080`.
 
 ## Options in the page
 
-- **Size:** presets from Full HD to 4K, ultrawide and phone, or any width and height. Use **Rotate** for a portrait screen.
+- **Size:** presets from Full HD to 4K and ultrawide, or any width and height. Use **Rotate** for a portrait screen.
+- **Phone:** pick your model (recent iPhones, Galaxy, Pixel and a few others) to get its exact resolution, or open the page on your phone and press **This device**. The list is in `app/phones.py`; add a line for a missing model.
 - **Tile size:** the edge of the smallest tile in pixels. Smaller tiles mean more albums on the screen.
 - **Bigger tiles for albums you play more:** weights the tile size by play count. Without it the sizes are random.
 - **Largest tile:** 1×1 gives an even grid.
 - **Brightness:** wallpapers are dimmed to 60% by default, so icons stay readable.
 - **Gap:** the black line between tiles.
+- **Every album appears once.** With few albums the tiles get bigger; if they still cannot fill the screen, the page tells you and suggests a tile size that works.
+- **B&W:** download a black-and-white copy of any wallpaper.
 - **Seed:** the same seed with the same albums gives the same layout. **Reuse** in the gallery copies all settings of an earlier wallpaper.
 
 Album lists are cached for 6 hours and covers are kept, so a second wallpaper is quick. Tick **Fetch fresh data** to ask the source again.

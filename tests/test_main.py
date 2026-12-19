@@ -17,9 +17,9 @@ def client(tmp_path, monkeypatch):
 
     def fake_albums(self, source, user, period, limit, refresh=False, progress=None, **_):
         out = []
-        for i, colour in enumerate(["red", "green", "blue", "white"]):
+        for i in range(40):
             a = sources.Album(f"A{i}", f"B{i}", 10 * (i + 1), f"u{i}", f"c{i}.jpg")
-            Image.new("RGB", (300, 300), colour).save(self.covers / a.file)
+            Image.new("RGB", (300, 300), (i * 6, 100, 200)).save(self.covers / a.file)
             out.append(a)
         return out
 
@@ -60,7 +60,7 @@ def test_generate_gallery_delete(client):
 
     items = client.get("/api/wallpapers").json()
     assert items[0]["file"] == name
-    assert items[0]["source"] == "deezer" and items[0]["seed"] == 7 and items[0]["albums"] == 4 and items[0]["width"] == 640
+    assert items[0]["source"] == "deezer" and items[0]["seed"] == 7 and items[0]["albums"] == 40 and items[0]["width"] == 640
 
     r = client.get(f"/wallpapers/{name}?download=true")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
@@ -106,7 +106,7 @@ def test_local_folder_uses_random_sizes(tmp_path, client, monkeypatch):
     assert cfg["folders"] == [{"name": "old", "count": 4}]
     assert {s["key"]: s for s in cfg["sources"]}["local"]["has_playcounts"] is False
 
-    body = {"source": "local", "user": "old", "width": 640, "height": 360, "tile": 40, "weighting": True}
+    body = {"source": "local", "user": "old", "width": 640, "height": 360, "tile": 160, "weighting": True}
     job = wait(client, client.post("/api/generate", json=body).json()["id"])
     assert job["status"] == "done", job
     meta = client.get("/api/wallpapers").json()[0]
@@ -153,8 +153,33 @@ def test_history_upload_and_generate(tmp_path, client, monkeypatch):
     assert client.put("/api/history/ok/evil.exe", content="x").status_code == 422
 
     body = {"source": "history", "user": "lastfm", "period": "7day", "width": 640, "height": 360,
-            "tile": 40, "date_from": "2000-01-01"}
+            "tile": 160, "date_from": "2000-01-01"}
     job = wait(client, client.post("/api/generate", json=body).json()["id"])
     assert job["status"] == "done", job
     meta = client.get("/api/wallpapers").json()[0]
     assert meta["albums"] == 6 and meta["weighting"] is True and meta["date_from"] == "2000-01-01"
+
+
+def test_too_few_albums_gives_a_clear_message(client):
+    body = {"source": "deezer", "user": "42", "width": 2560, "height": 1440, "tile": 40}
+    job = wait(client, client.post("/api/generate", json=body).json()["id"])
+    assert job["status"] == "error"
+    assert "Not enough albums: 40 albums cannot fill a 64 × 36 grid" in job["error"]
+    assert "tile size of about" in job["error"]
+
+
+def test_grayscale_download_and_phones(client):
+    body = {"source": "deezer", "user": "42", "width": 640, "height": 360, "tile": 80}
+    name = wait(client, client.post("/api/generate", json=body).json()["id"])["file"]
+    r = client.get(f"/wallpapers/{name}?gray=true&download=true")
+    assert r.status_code == 200 and name[:-4] + "-gray.jpg" in r.headers["content-disposition"]
+    from io import BytesIO
+    img = Image.open(BytesIO(r.content))
+    assert img.mode == "L" and img.size == (640, 360)
+    assert client.get(f"/wallpapers/{name}?gray=true").content == r.content  # cached copy
+    client.delete(f"/api/wallpapers/{name}")
+    assert client.get(f"/wallpapers/{name}?gray=true").status_code == 404
+
+    phones = client.get("/api/config").json()["phones"]
+    assert {"brand": "Apple", "model": "iPhone 17 Pro Max", "width": 1320, "height": 2868} in phones
+    assert all(p["width"] < p["height"] for p in phones)

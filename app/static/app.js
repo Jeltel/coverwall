@@ -5,6 +5,7 @@ const form = $("form");
 const STORE = "coverwall-settings";
 const FIELDS = ["user", "period", "limit", "width", "height", "tile", "weighting", "brightness", "gap", "max_size", "seed", "date_from", "date_to"];
 let presets = [];
+let phones = [];
 let sources = [];
 let source = "listenbrainz";
 let users = {}; // last used user name per source
@@ -162,10 +163,51 @@ function refreshDerived() {
     : "none";
   shape.style.backgroundSize = `${cell}px ${cell}px`;
 
+  // keep the phone list in step with the size (several models share a resolution)
+  const chosen = phones[$("phone").value];
+  if (!chosen || chosen.width !== w || chosen.height !== h) {
+    const i = phones.findIndex((p) => p.width === w && p.height === h);
+    $("phone").value = i >= 0 ? String(i) : "";
+  }
   for (const btn of $("presets").children) {
     const p = presets[btn.dataset.i];
     btn.setAttribute("aria-checked", String(p && p.width === w && p.height === h));
   }
+}
+
+function renderPhones() {
+  const select = $("phone");
+  const groups = {};
+  phones.forEach((p, i) => {
+    if (!groups[p.brand]) {
+      groups[p.brand] = document.createElement("optgroup");
+      groups[p.brand].label = p.brand;
+      select.append(groups[p.brand]);
+    }
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = `${p.model} · ${p.width}×${p.height}`;
+    groups[p.brand].append(o);
+  });
+  select.addEventListener("change", () => {
+    const p = phones[select.value];
+    if (!p) return;
+    form.width.value = p.width;
+    form.height.value = p.height;
+    // phones are narrow: pick a tile size that gives about 12 columns
+    form.tile.value = Math.max(40, Math.round(p.width / 12 / 5) * 5);
+    refreshDerived();
+    save();
+  });
+  $("thisDevice").addEventListener("click", () => {
+    const dpr = window.devicePixelRatio || 1;
+    const a = Math.round(screen.width * dpr), b = Math.round(screen.height * dpr);
+    const portrait = window.matchMedia("(pointer: coarse)").matches;  // phones and tablets: portrait
+    form.width.value = portrait ? Math.min(a, b) : Math.max(a, b);
+    form.height.value = portrait ? Math.max(a, b) : Math.min(a, b);
+    refreshDerived();
+    save();
+  });
 }
 
 function renderPresets() {
@@ -260,6 +302,7 @@ function showLatest(w) {
   $("latestImg").src = `/wallpapers/${w.file}`;
   $("latestLink").href = `/wallpapers/${w.file}`;
   $("latestDownload").href = `/wallpapers/${w.file}?download=true`;
+  $("latestGray").href = `/wallpapers/${w.file}?download=true&gray=true`;
   const extra = w.albums ? ` · ${w.albums} albums · seed ${w.seed}` : "";
   $("latestMeta").textContent = describe(w) + extra;
 }
@@ -273,6 +316,7 @@ async function loadGallery(highlight) {
     card.querySelector("img").src = `/thumbs/${w.file}`;
     card.querySelector(".open").href = `/wallpapers/${w.file}`;
     card.querySelector(".dl").href = `/wallpapers/${w.file}?download=true`;
+    card.querySelector(".dlgray").href = `/wallpapers/${w.file}?download=true&gray=true`;
     card.querySelector(".meta").textContent = describe(w);
     if (w.width && w.height) card.querySelector("img").style.aspectRatio = `${w.width} / ${w.height}`;
     card.querySelector(".again").addEventListener("click", () => {
@@ -297,6 +341,8 @@ async function loadGallery(highlight) {
 (async () => {
   const cfg = await api("/api/config");
   presets = cfg.presets;
+  phones = cfg.phones ?? [];
+  renderPhones();
   sources = cfg.sources;
   folders = cfg.folders ?? [];
   histories = cfg.histories ?? [];

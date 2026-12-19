@@ -73,6 +73,19 @@ def _largest_fit(occupied: list[list[bool]], x: int, y: int, max_size: int) -> i
     return best
 
 
+class NotEnoughAlbums(ValueError):
+    """The grid cannot be filled without using an album twice."""
+
+    def __init__(self, albums: int, cells: int):
+        super().__init__(f"{albums} albums cannot fill {cells} cells without repeating one")
+        self.albums = albums
+        self.cells = cells
+
+
+# Each retry leans harder towards big tiles, so fewer albums fill the grid.
+SIZE_BIAS = (0, 0.5, 1, 2, 4, 8, 16)
+
+
 def layout(
     cols: int,
     rows: int,
@@ -82,17 +95,35 @@ def layout(
     max_size: int = 3,
     rng: random.Random | None = None,
 ) -> list[Tile]:
-    """Fill the whole grid with tiles. Albums repeat only after all were used."""
+    """Fill the whole grid with tiles, using every album at most once.
+
+    Raises NotEnoughAlbums when there are too few albums for the grid.
+    """
     if cols < 1 or rows < 1:
         raise ValueError("grid must be at least 1x1")
     if not playcounts:
         raise ValueError("no albums to place")
     rng = rng or random.Random()
     max_size = max(1, min(max_size, 3))
-    positions = relative_positions(playcounts)
+    cells = cols * rows
+    if len(playcounts) * max_size ** 2 < cells:
+        raise NotEnoughAlbums(len(playcounts), cells)
 
+    seed = rng.random()
+    positions = relative_positions(playcounts)
+    for bias in SIZE_BIAS:
+        tiles = _fill(cols, rows, playcounts, positions, weighting, max_size, bias,
+                      random.Random(f"{seed}/{bias}"))
+        if tiles is not None:
+            return tiles
+    raise NotEnoughAlbums(len(playcounts), cells)
+
+
+def _fill(cols, rows, playcounts, positions, weighting, max_size, bias, rng) -> list[Tile] | None:
+    """One attempt; None when the albums run out before the grid is full."""
     occupied = [[False] * cols for _ in range(rows)]
-    pool: list[int] = []
+    pool = list(range(len(playcounts)))
+    rng.shuffle(pool)
     tiles: list[Tile] = []
 
     for y in range(rows):
@@ -100,19 +131,30 @@ def layout(
             if occupied[y][x]:
                 continue
             if not pool:
-                pool = list(range(len(playcounts)))
-                rng.shuffle(pool)
+                return None
             album = pool.pop()
 
             fits = _largest_fit(occupied, x, y, max_size)
             weights = size_weights(positions[album]) if weighting else FLAT_WEIGHTS
-            size = rng.choices(range(1, fits + 1), weights=weights[:fits])[0]
+            weights = [w * (s * s) ** bias for s, w in enumerate(weights[:fits], 1)]
+            size = rng.choices(range(1, fits + 1), weights=weights)[0]
 
             for yy in range(y, y + size):
                 for xx in range(x, x + size):
                     occupied[yy][xx] = True
             tiles.append(Tile(x, y, size, album))
     return tiles
+
+
+def suggest_tile(width: int, height: int, albums: int, tile_px: int) -> int:
+    """A tile size (multiple of 5) at which these albums comfortably fill the screen."""
+    t = max(tile_px, 20)
+    while t < 1000:
+        cols, rows = grid_size(width, height, t)
+        if cols * rows <= albums * 4:  # on average a 2x2 tile per album
+            return t
+        t += 5
+    return 1000
 
 
 def grid_size(width: int, height: int, tile_px: int) -> tuple[int, int]:

@@ -14,11 +14,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import collage
+from . import collage, phones
 from .sources import PERIODS, SOURCES, CoverCache, SourceError, history, local
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
@@ -46,7 +46,6 @@ PRESETS = [
     {"name": "Ultrawide", "width": 3440, "height": 1440},
     {"name": "4K", "width": 3840, "height": 2160},
     {"name": "Super ultrawide", "width": 5120, "height": 1440},
-    {"name": "Phone", "width": 1170, "height": 2532},
 ]
 DEFAULTS = {
     "source": DEFAULT_SOURCE, "users": DEFAULT_USERS, "period": "12month", "limit": 200,
@@ -128,6 +127,12 @@ def _run(job_id: str, req: GenerateRequest) -> None:
         }
         (WALLPAPERS / f"{name}.json").write_text(json.dumps(meta, indent=1), "utf-8")
         _update(job_id, status="done", step="Done", progress=1.0, file=name)
+    except collage.NotEnoughAlbums as e:
+        tile = collage.suggest_tile(req.width, req.height, e.albums, req.tile)
+        cols, rows = collage.grid_size(req.width, req.height, req.tile)
+        _update(job_id, status="error", error=(
+            f"Not enough albums: {e.albums} albums cannot fill a {cols} × {rows} grid without "
+            f"repeating one. Choose more albums or a longer period, or a tile size of about {tile} px."))
     except SourceError as e:
         _update(job_id, status="error", error=str(e))
     except Exception as e:  # noqa: BLE001 - surface anything else to the UI too
@@ -144,7 +149,8 @@ def config():
         for s in SOURCES.values()
     ]
     return {"presets": PRESETS, "periods": PERIODS, "sources": sources, "defaults": DEFAULTS,
-            "folders": local.collections(LOCAL_DIR), "histories": history.collections(HISTORY_DIR)}
+            "folders": local.collections(LOCAL_DIR), "histories": history.collections(HISTORY_DIR),
+            "phones": phones.as_list()}
 
 
 @app.post("/api/generate")
@@ -195,9 +201,28 @@ def wallpapers():
 
 
 @app.get("/wallpapers/{name}")
-def wallpaper(name: str, download: bool = False):
+def wallpaper(name: str, download: bool = False, gray: bool = False):
     path = _checked(name)
-    return FileResponse(path, media_type="image/jpeg", filename=name if download else None)
+    if not gray:
+        return FileResponse(path, media_type="image/jpeg", filename=name if download else None)
+    data = _grayscale(path)
+    headers = {"Content-Disposition": f'attachment; filename="{name[:-4]}-gray.jpg"'} if download else {}
+    return Response(data, media_type="image/jpeg", headers=headers)
+
+
+def _grayscale(path: Path) -> bytes:
+    """A black-and-white copy, made on request and kept next to the original."""
+    gray_path = THUMBS.parent / ".gray" / path.name
+    if gray_path.is_file() and gray_path.stat().st_mtime >= path.stat().st_mtime:
+        return gray_path.read_bytes()
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    with Image.open(path) as im:
+        out = BytesIO()
+        ImageOps.grayscale(im).save(out, "JPEG", quality=95, optimize=True)
+    gray_path.parent.mkdir(exist_ok=True)
+    gray_path.write_bytes(out.getvalue())
+    return out.getvalue()
 
 
 @app.get("/thumbs/{name}")
@@ -213,6 +238,7 @@ def delete_wallpaper(name: str):
     path.unlink()
     (THUMBS / name).unlink(missing_ok=True)
     (WALLPAPERS / f"{name}.json").unlink(missing_ok=True)
+    (WALLPAPERS / ".gray" / name).unlink(missing_ok=True)
     return {"ok": True}
 
 

@@ -186,3 +186,9 @@ input[type=date] {
   width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text);
   border-radius: 7px; padding: 7px 10px; font: inherit;
 }
+
+.phone-row { align-items: flex-end; }
+.phone-row button { margin-bottom: 12px; white-space: nowrap; padding: 9px 12px; }
+.latest-actions { display: flex; gap: 8px; }
+a.button.ghost { background: none; border: 1px solid var(--line); color: var(--text); font-weight: 500; }
+a.button.ghost:hover { background: none; border-color: var(--muted); }

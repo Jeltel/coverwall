@@ -68,6 +68,15 @@
   <fieldset>
     <legend>Size</legend>
     <div id="presets" class="chips" role="radiogroup" aria-label="Resolution presets"></div>
+    <div class="row phone-row">
+      <label class="field">
+        <span>Phone</span>
+        <select id="phone" aria-label="Phone model">
+          <option value="">Choose a model…</option>
+        </select>
+      </label>
+      <button id="thisDevice" type="button" class="secondary" title="Use the screen of the device this page is open on">This device</button>
+    </div>
     <div class="row">
       <label class="field">
         <span>Width</span>
@@ -132,7 +141,10 @@
     <a id="latestLink" target="_blank" rel="noopener"><img id="latestImg" alt="Latest wallpaper"></a>
     <div class="latest-meta">
       <span id="latestMeta"></span>
-      <a id="latestDownload" class="button" download>Download</a>
+      <span class="latest-actions">
+        <a id="latestGray" class="button ghost" download title="Download a black-and-white copy">B&amp;W</a>
+        <a id="latestDownload" class="button" download>Download</a>
+      </span>
     </div>
   </section>
 
@@ -151,6 +163,7 @@
       <span class="meta"></span>
       <span class="actions">
         <button type="button" class="again" title="Use these settings">Reuse</button>
+        <a class="dlgray" title="Download black and white" download>B&amp;W</a>
         <a class="dl" title="Download" download>↓</a>
         <button type="button" class="del" title="Delete" aria-label="Delete">✕</button>
       </span>
